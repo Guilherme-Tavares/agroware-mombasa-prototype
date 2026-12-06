@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
+import { persistStorage, reportRehydrateErrors } from '@/store/persistStorage'
 
 export interface Toast {
   id: string
@@ -25,6 +26,9 @@ interface UIState {
   setSidebarOpen: (open: boolean) => void
   toggleMapLayer: (layer: 'divisions' | 'herds' | 'troughs' | 'forages') => void
 }
+
+/** Parte do estado de interface que é gravada (sem os toasts). */
+type PersistedUIState = Pick<UIState, 'sidebarOpen' | 'activeMapLayers'>
 
 export const useUIStore = create<UIState>()(
   persist(
@@ -68,6 +72,10 @@ export const useUIStore = create<UIState>()(
     }),
     {
       name: 'agroware:ui',
+      storage: persistStorage<PersistedUIState>(),
+      version: 1,
+      migrate: (persistedState: unknown) => persistedState as PersistedUIState,
+      onRehydrateStorage: reportRehydrateErrors<UIState>(),
       partialize: (state) => ({
         sidebarOpen: state.sidebarOpen,
         activeMapLayers: state.activeMapLayers,

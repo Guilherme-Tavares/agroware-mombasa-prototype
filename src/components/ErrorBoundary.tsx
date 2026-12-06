@@ -31,14 +31,7 @@ export default class ErrorBoundary extends Component<Props, State> {
   }
 
   handleResetData = () => {
-    try {
-      localStorage.removeItem('agroware:farm')
-      localStorage.removeItem('agroware:auth')
-      localStorage.removeItem('agroware:ui')
-    } catch {
-      // ignore
-    }
-    // Limpa também o IndexedDB (tiles do mapa e mídias) antes de recarregar.
+    // Limpa o IndexedDB (dados, mapa offline e mídias) antes de recarregar.
     clearIdb().catch(() => {}).finally(() => window.location.assign('/'))
   }
 

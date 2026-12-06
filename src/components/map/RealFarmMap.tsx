@@ -1,5 +1,5 @@
 import { createPortal } from 'react-dom'
-import { useState, useEffect, useRef, useMemo } from 'react'
+import { useState, useEffect, useLayoutEffect, useRef, useMemo } from 'react'
 import {
   MapContainer, Polygon, CircleMarker, Tooltip, useMap, useMapEvent,
 } from 'react-leaflet'
@@ -327,7 +327,7 @@ function GeoEditAnchorLayer({ initialPoly, otherGeoPoly, snapTargets = [], onCha
     origGeo:      GeoPoint
   } | null>(null)
   const onChangeRef = useRef(onChange)
-  onChangeRef.current = onChange
+  useLayoutEffect(() => { onChangeRef.current = onChange })
   const isFirst = useRef(true)
 
   useEffect(() => {

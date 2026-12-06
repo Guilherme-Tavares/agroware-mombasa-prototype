@@ -1,6 +1,6 @@
 import { useState, type ComponentType } from 'react'
 
-import { HistoryEmbeddedContext } from '@/components/consult/HistoryScreen.tsx'
+import { HistoryEmbeddedContext } from '@/components/consult/historyContext.ts'
 import SegmentedTabs from '@/components/consult/SegmentedTabs.tsx'
 import WeighingHistory from '@/pages/history/WeighingHistory.tsx'
 import ApplicationHistory from '@/pages/history/ApplicationHistory.tsx'

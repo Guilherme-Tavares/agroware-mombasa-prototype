@@ -181,17 +181,22 @@ export default function StylizedFarmMap({
 
   // ── Edit polygon draft ──────────────────────────────────────────────────────
 
-  const [draftPolygon, setDraftPolygon] = useState<Point[]>([])
-
-  useEffect(() => {
-    if (mapMode.type === 'edit-polygon') {
-      const poly = mapMode.target === 'farm'
-        ? (farm?.polygon ?? [])
-        : (farmDivisions.find((d) => d.id === mapMode.divisionId)?.polygon ?? [])
-      setDraftPolygon([...poly])
-    }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mapMode.type])
+  // O rascunho é copiado do polígono alvo ao entrar no modo de edição. Ajuste
+  // de estado durante a renderização (padrão do React para estado derivado de
+  // mudança de prop), em vez de setState num efeito.
+  const editPolygonSource = (): Point[] => {
+    if (mapMode.type !== 'edit-polygon') return []
+    const poly = mapMode.target === 'farm'
+      ? (farm?.polygon ?? [])
+      : (farmDivisions.find((d) => d.id === mapMode.divisionId)?.polygon ?? [])
+    return [...poly]
+  }
+  const [draftPolygon, setDraftPolygon] = useState<Point[]>(editPolygonSource)
+  const [draftModeType, setDraftModeType] = useState(mapMode.type)
+  if (draftModeType !== mapMode.type) {
+    setDraftModeType(mapMode.type)
+    if (mapMode.type === 'edit-polygon') setDraftPolygon(editPolygonSource())
+  }
 
   useEffect(() => {
     if (mapMode.type === 'edit-polygon') onDraftPolygonChange?.(draftPolygon)

@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
+import { persistStorage, reportRehydrateErrors } from '@/store/persistStorage'
 
 interface AuthState {
   isAuthenticated: boolean
@@ -39,6 +40,12 @@ export const useAuthStore = create<AuthState>()(
           producerEmail: null,
         }),
     }),
-    { name: 'agroware:auth' },
+    {
+      name: 'agroware:auth',
+      storage: persistStorage<AuthState>(),
+      version: 1,
+      migrate: (persistedState: unknown) => persistedState as AuthState,
+      onRehydrateStorage: reportRehydrateErrors<AuthState>(),
+    },
   ),
 )

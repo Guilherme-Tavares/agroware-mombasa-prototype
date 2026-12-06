@@ -3,10 +3,13 @@ import { RouterProvider } from 'react-router-dom'
 import { router } from './routes.tsx'
 import { ToastContainer } from '@/components/ui/Toast.tsx'
 import ErrorBoundary from '@/components/ErrorBoundary.tsx'
+import HydrationGate from '@/components/layout/HydrationGate.tsx'
 import { useDevShortcuts } from '@/hooks/useDevShortcuts.ts'
 import { useFarmStore } from '@/store/useFarmStore'
 
-export default function App() {
+// Só monta depois da hidratação (HydrationGate): o reconcile grava no store, e
+// uma gravação antes da leitura do IndexedDB apagaria os dados salvos.
+function AppContent() {
   useDevShortcuts()
 
   // Reconcilia as notificações derivadas dos dados ao iniciar e quando muda a
@@ -19,9 +22,19 @@ export default function App() {
   }, [reconcileNotifications, activePropertyId, currentUserId])
 
   return (
-    <ErrorBoundary>
+    <>
       <RouterProvider router={router} />
       <ToastContainer />
+    </>
+  )
+}
+
+export default function App() {
+  return (
+    <ErrorBoundary>
+      <HydrationGate>
+        <AppContent />
+      </HydrationGate>
     </ErrorBoundary>
   )
 }

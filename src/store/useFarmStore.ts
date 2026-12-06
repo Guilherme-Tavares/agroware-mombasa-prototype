@@ -39,6 +39,7 @@ import type {
 import type { MockData } from '@/data/mockFarm'
 import { calculateHPPercentage } from '@/utils/hp-system'
 import { formatDate } from '@/utils/format'
+import { persistStorage, reportRehydrateErrors } from '@/store/persistStorage'
 import type { NotificationSeverity } from '@/types/domain'
 
 // ── Helpers de débito de estoque (Slice 2) ──
@@ -1124,37 +1125,13 @@ export const useFarmStore = create<FarmState>()(
     }),
     {
       name: 'agroware:farm',
-      // v3: re-derives farm.geoPolygon from farm.polygon so illustrated and
-      // satellite demarcations are consistent (fixes stale 9-point mock value).
-      version: 3,
-      migrate: (persistedState: unknown, version: number) => {
-        if (version === 2) {
-          // Preserve all user data; only fix farm.geoPolygon.
-          const state = persistedState as FarmState
-          const f = state.farm
-          if (f?.polygon && f.polygon.length >= 3 && f?.geoPolygon && f.geoPolygon.length >= 3) {
-            const relXs = f.polygon.map((p) => p.x)
-            const relYs = f.polygon.map((p) => p.y)
-            const relXMin = Math.min(...relXs), relXMax = Math.max(...relXs)
-            const relYMin = Math.min(...relYs), relYMax = Math.max(...relYs)
-            const lngs = f.geoPolygon.map((g) => g.lng)
-            const lats = f.geoPolygon.map((g) => g.lat)
-            const lngMin = Math.min(...lngs), lngMax = Math.max(...lngs)
-            const latMin = Math.min(...lats), latMax = Math.max(...lats)
-            if (relXMax > relXMin && relYMax > relYMin && lngMax > lngMin && latMax > latMin) {
-              state.farm = {
-                ...f,
-                geoPolygon: f.polygon.map((p) => ({
-                  lng: lngMin + ((p.x - relXMin) / (relXMax - relXMin)) * (lngMax - lngMin),
-                  lat: latMax - ((p.y - relYMin) / (relYMax - relYMin)) * (latMax - latMin),
-                })),
-              }
-            }
-          }
-          return state
-        }
-        return emptyState as unknown as FarmState
-      },
+      storage: persistStorage<FarmState>(),
+      // Toda mudança de forma do estado sobe a versão e acrescenta um passo
+      // encadeado em `migrate` (`if (version < N) state = ...`). Nenhum passo
+      // descarta dados: coleções ausentes vêm do estado inicial pelo merge.
+      version: 1,
+      migrate: (persistedState: unknown) => persistedState as FarmState,
+      onRehydrateStorage: reportRehydrateErrors<FarmState>(),
     },
   ),
 )

@@ -2,23 +2,29 @@ import { openDB } from 'idb'
 import type { DBSchema, IDBPDatabase } from 'idb'
 
 // ──────────────────────────────────────────────────────────────────────────────
-// Camada IndexedDB — scaffolding da Fase 0 (item 0.9 do PLANO_DE_ACAO).
+// Camada IndexedDB do aplicativo. Um único banco ("agroware") com três stores:
 //
-// Por que IndexedDB e não localStorage: dois tipos de dado podem estourar a cota
-// do localStorage (~5 MB) e não cabem no estado persistido do Zustand:
-//
-//   1. tiles  — blocos do mapa base (Leaflet) baixados para uso offline (RF36).
-//   2. media  — fotos de bovino em base64 (escopo §8, foto_bovino).
-//
-// O estado estruturado da aplicação continua no Zustand + localStorage. Este
-// módulo expõe um acesso tipado e mínimo aos dois object stores. As fases que
-// consomem isto (mapa real e fotos) chegam depois; aqui fica só a fundação.
+//   1. kv     — estado persistido dos stores Zustand (um registro por store,
+//               JSON serializado). Substitui o localStorage do protótipo, cuja
+//               cota (~5 MB) não comporta a base de uma propriedade real.
+//   2. tiles  — blocos do mapa base (Leaflet) baixados para uso offline (RF36).
+//   3. media  — mídias grandes (fotos de bovino).
 // ──────────────────────────────────────────────────────────────────────────────
 
 const DB_NAME = 'agroware'
-const DB_VERSION = 1
+// v2: acrescenta o store `kv` (persistência dos stores Zustand).
+const DB_VERSION = 2
 
 interface AgrowareDB extends DBSchema {
+  /** Estado serializado dos stores Zustand, chaveado pelo nome do store. */
+  kv: {
+    key: string
+    value: {
+      key: string
+      value: string
+      updatedAt: number
+    }
+  }
   /** Tiles do mapa base, chaveados por "z/x/y" (ou URL do tile). */
   tiles: {
     key: string
@@ -51,6 +57,9 @@ function getDB(): Promise<IDBPDatabase<AgrowareDB>> {
   if (!dbPromise) {
     dbPromise = openDB<AgrowareDB>(DB_NAME, DB_VERSION, {
       upgrade(db) {
+        if (!db.objectStoreNames.contains('kv')) {
+          db.createObjectStore('kv', { keyPath: 'key' })
+        }
         if (!db.objectStoreNames.contains('tiles')) {
           db.createObjectStore('tiles', { keyPath: 'key' })
         }
@@ -61,6 +70,24 @@ function getDB(): Promise<IDBPDatabase<AgrowareDB>> {
     })
   }
   return dbPromise
+}
+
+// ─── Chave e valor (estado dos stores) ──────────────────────────────────────
+
+export async function kvGet(key: string): Promise<string | null> {
+  const db = await getDB()
+  const row = await db.get('kv', key)
+  return row?.value ?? null
+}
+
+export async function kvSet(key: string, value: string): Promise<void> {
+  const db = await getDB()
+  await db.put('kv', { key, value, updatedAt: Date.now() })
+}
+
+export async function kvDelete(key: string): Promise<void> {
+  const db = await getDB()
+  await db.delete('kv', key)
 }
 
 // ─── Tiles do mapa ──────────────────────────────────────────────────────────
@@ -108,8 +135,8 @@ export async function deleteMedia(key: string): Promise<void> {
   await db.delete('media', key)
 }
 
-/** Limpa todo o banco IndexedDB do app (usado em reset de dados). */
+/** Limpa todo o banco IndexedDB do app: dados, mapa offline e mídias. */
 export async function clearIdb(): Promise<void> {
   const db = await getDB()
-  await Promise.all([db.clear('tiles'), db.clear('media')])
+  await Promise.all([db.clear('kv'), db.clear('tiles'), db.clear('media')])
 }
