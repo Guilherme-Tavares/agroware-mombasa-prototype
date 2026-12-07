@@ -40,6 +40,7 @@ import type {
   CashRegister,
   FinancialEntry,
 } from '@/types/domain'
+import type { DemoRun } from '@/types/demo'
 import { FORAGE_SPECIES } from '@/data/forageSpecies'
 import { planRefill, troughStatus } from '@/domain/feedTrough'
 import { isBovineActive } from '@/domain/bovine'
@@ -52,6 +53,7 @@ import { persistStorage, reportRehydrateErrors } from '@/store/persistStorage'
 import { migrateToV3 } from '@/store/farmMigrations'
 import type { NotificationSeverity } from '@/types/domain'
 import { todayISO } from '@/utils/dates'
+import { differenceInCalendarDays, parseISO } from 'date-fns'
 
 // ── Helpers de débito de estoque (Slice 2) ──
 // Estoque é único por (propriedade, insumo). O débito subtrai do saldo, sem
@@ -99,11 +101,12 @@ interface DerivedCondition {
   propertyId: string
 }
 
+// Dias de calendário no fuso do aparelho (ler 'AAAA-MM-DD' com `new Date` daria UTC).
 function daysFromToday(dateStr: string): number {
-  return Math.floor((Date.now() - new Date(dateStr).getTime()) / 86_400_000)
+  return differenceInCalendarDays(new Date(), parseISO(dateStr.slice(0, 10)))
 }
 function daysUntil(dateStr: string): number {
-  return Math.ceil((new Date(dateStr).getTime() - Date.now()) / 86_400_000)
+  return differenceInCalendarDays(parseISO(dateStr.slice(0, 10)), new Date())
 }
 
 function deriveConditions(state: FarmState): DerivedCondition[] {
@@ -249,6 +252,9 @@ interface FarmState {
   notifications: Notification[]
   notificationUsers: NotificationUser[]
 
+  // Ferramentas de demonstração (fora do DDL)
+  demoRuns: DemoRun[]
+
   // ── Ações ──
   /** Cria a conta local do dispositivo (modo local do TCC II, escopo §6.5). */
   registerLocalUser: (name: string) => void
@@ -316,6 +322,8 @@ interface FarmState {
   updateSaleLot: (id: string, updates: Partial<SaleLot>) => void
   /** Vende um lote comercial inteiro, confirmando a venda (ponte até o fluxo completo da Etapa 5). */
   registerLotSale: (input: LotSaleInput) => LotSaleResult
+  /** Registra (ou atualiza, pelo id) uma execução da rotina de demonstração. */
+  recordDemoRun: (run: DemoRun) => void
   removeDivisionFromMap: (divisionId: string) => void
   removeHerdFromMap: (herdId: string) => void
   removeTroughFromMap: (troughId: string) => void
@@ -417,6 +425,7 @@ const emptyState = {
   financialEntries: [],
   notifications: [],
   notificationUsers: [],
+  demoRuns: [],
 }
 
 /** Estado gravado no IndexedDB: tudo, menos o catálogo global. */
@@ -584,11 +593,15 @@ export const useFarmStore = create<FarmState>()(
           ),
         })),
 
+      // Lotação: encerra só a alocação aberta do rebanho (as já encerradas
+      // guardam a própria data de fim) e abre a nova.
       allocateHerd: (allocation) =>
         set((state) => ({
           allocations: [
             ...state.allocations.map((a) =>
-              a.herdId === allocation.herdId ? { ...a, active: false, endDate: allocation.startDate } : a,
+              a.herdId === allocation.herdId && a.active !== false && !a.endDate
+                ? { ...a, active: false, endDate: allocation.startDate }
+                : a,
             ),
             allocation,
           ],
@@ -1179,6 +1192,13 @@ export const useFarmStore = create<FarmState>()(
         return { ok: true, sale }
       },
 
+      recordDemoRun: (run) =>
+        set((state) => ({
+          demoRuns: state.demoRuns.some((r) => r.id === run.id)
+            ? state.demoRuns.map((r) => (r.id === run.id ? run : r))
+            : [...state.demoRuns, run],
+        })),
+
       // Remove a divisão do mapa: limpa o polígono, desvincula os cochos e
       // encerra as alocações ativas — o registro da divisão permanece intacto.
       removeDivisionFromMap: (divisionId) =>
@@ -1273,11 +1293,13 @@ export const useFarmStore = create<FarmState>()(
       // v2: o catálogo de forrageiras deixa de ser gravado.
       // v3: modelo v2.6 (abastecimentos como coleção, situação do bovino,
       // venda com cliente, código e itens). Ver src/store/farmMigrations.ts.
-      version: 3,
+      // v4: registro das execuções da rotina de demonstração (`demoRuns`).
+      version: 4,
       migrate: (persistedState: unknown, version: number) => {
         let state = persistedState as PersistedFarmState & { forages?: unknown }
         if (version < 2) delete state.forages
         if (version < 3) state = migrateToV3(state as Parameters<typeof migrateToV3>[0]) as typeof state
+        if (version < 4) state = { ...state, demoRuns: state.demoRuns ?? [] }
         return state
       },
       onRehydrateStorage: reportRehydrateErrors<FarmState>(),

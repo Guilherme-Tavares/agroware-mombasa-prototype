@@ -11,6 +11,8 @@ import Button from '@/components/ui/Button.tsx'
 import Input from '@/components/ui/Input.tsx'
 import Modal from '@/components/ui/Modal.tsx'
 import { clearIdb } from '@/lib/idb'
+import { isDemoEnabled } from '@/demo/flag'
+import DemoTools from './DemoTools'
 import type { Theme, WeightUnit } from '@/types/domain'
 
 function Row({ icon, title, desc, control }: {
@@ -195,6 +197,8 @@ export default function Settings() {
           </Button>
         </div>
       </div>
+
+      {isDemoEnabled() && <DemoTools />}
 
       <Modal
         isOpen={eraseOpen}

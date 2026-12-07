@@ -45,10 +45,13 @@ export default function HerdDetail() {
     [bovines, id],
   )
   const avgWeight = members.length ? members.reduce((s, b) => s + b.currentWeight, 0) / members.length : 0
-  const herdPassages = useMemo(
-    () => passages.filter((p) => p.herdId === id).sort((a, b) => b.id.localeCompare(a.id)),
-    [passages, id],
-  )
+  // Mais recente primeiro, pela data de início da temporada (o id é aleatório).
+  const herdPassages = useMemo(() => {
+    const start = (seasonId: string) => seasons.find((s) => s.id === seasonId)?.startDate ?? ''
+    return passages
+      .filter((p) => p.herdId === id && p.active !== false)
+      .sort((a, b) => start(b.seasonId).localeCompare(start(a.seasonId)))
+  }, [passages, seasons, id])
   const activeAlloc = allocations.find((a) => a.herdId === id && a.active)
   const allocDivision = activeAlloc ? divisions.find((d) => d.id === activeAlloc.divisionId) : undefined
 

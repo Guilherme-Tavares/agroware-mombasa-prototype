@@ -1,4 +1,4 @@
-import { createJSONStorage, type StateStorage } from 'zustand/middleware'
+import { createJSONStorage, type PersistStorage, type StateStorage, type StorageValue } from 'zustand/middleware'
 import { kvDelete, kvGet, kvSet } from '@/lib/idb'
 
 // ──────────────────────────────────────────────────────────────────────────────
@@ -20,8 +20,60 @@ const idbStateStorage: StateStorage = {
 }
 
 /** Storage tipado para o `persist`; `S` é o estado gravado (já com `partialize`). */
-export function persistStorage<S>() {
-  return createJSONStorage<S>(() => (hasIndexedDB ? idbStateStorage : localStorage))
+export function persistStorage<S>(): PersistStorage<S> {
+  const json = createJSONStorage<S>(() => (hasIndexedDB ? idbStateStorage : localStorage))!
+  return coalescingWrites(json)
+}
+
+// ── Gravações agrupadas ──
+// O `persist` grava o estado inteiro a cada `set`. Uma ação isolada da tela
+// grava na hora, como antes. Quando muitas ações vêm em sequência (a rotina de
+// demonstração faz milhares), as que chegam enquanto uma gravação está em curso
+// só substituem o valor pendente: ao terminar, grava-se apenas o mais recente.
+// Nenhum estado é perdido, porque cada valor é o estado completo; evita-se só
+// serializar e gravar estados intermediários que já ficaram velhos.
+
+const inFlight = new Map<string, Promise<void>>()
+
+function coalescingWrites<S>(storage: PersistStorage<S>): PersistStorage<S> {
+  const pending = new Map<string, StorageValue<S>>()
+
+  async function flush(name: string): Promise<void> {
+    try {
+      while (pending.has(name)) {
+        const value = pending.get(name)!
+        pending.delete(name)
+        await storage.setItem(name, value)
+      }
+    } finally {
+      inFlight.delete(name)
+    }
+  }
+
+  return {
+    getItem: (name) => storage.getItem(name),
+    setItem: (name, value) => {
+      pending.set(name, value)
+      let running = inFlight.get(name)
+      if (!running) {
+        running = flush(name)
+        inFlight.set(name, running)
+      }
+      return running
+    },
+    removeItem: async (name) => {
+      pending.delete(name)
+      await inFlight.get(name)?.catch(() => undefined)
+      return storage.removeItem(name)
+    },
+  }
+}
+
+/** Resolve quando todas as gravações pendentes dos stores terminaram. */
+export async function persistWritesSettled(): Promise<void> {
+  while (inFlight.size > 0) {
+    await Promise.allSettled([...inFlight.values()])
+  }
 }
 
 // ── Falhas de hidratação ──

@@ -8,6 +8,7 @@ import '@/styles/globals.css'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import App from './App.tsx'
+import { captureDemoFlag } from '@/demo/flag'
 
 // `crypto.randomUUID` só existe em contexto seguro (HTTPS ou localhost). Ao abrir
 // a app por http://IP-da-LAN (teste em outros dispositivos), ele é `undefined` e
@@ -22,6 +23,9 @@ if (typeof crypto !== 'undefined' && typeof crypto.randomUUID !== 'function') {
       return (ch === 'x' ? r : (r & 0x3) | 0x8).toString(16)
     })) as UUIDFn
 }
+
+// `?demo=1` liga as ferramentas de demonstração nesta sessão (Etapa 7).
+captureDemoFlag()
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
