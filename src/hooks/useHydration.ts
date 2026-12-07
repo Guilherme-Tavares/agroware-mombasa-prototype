@@ -28,15 +28,3 @@ function subscribe(onChange: () => void): () => void {
 export function useHydrationStatus(): HydrationStatus {
   return useSyncExternalStore(subscribe, getStatus)
 }
-
-/** Executa `cb` uma vez, assim que o store da propriedade terminar de hidratar. */
-export function afterFarmHydration(cb: () => void): void {
-  if (useFarmStore.persist.hasHydrated()) {
-    cb()
-    return
-  }
-  const unsub = useFarmStore.persist.onFinishHydration(() => {
-    unsub()
-    cb()
-  })
-}

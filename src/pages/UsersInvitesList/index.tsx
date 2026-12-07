@@ -7,6 +7,7 @@ import { useFarmStore } from '@/store/useFarmStore'
 import { useAccess, accessLevelLabel } from '@/hooks/useAccess'
 import Badge from '@/components/ui/Badge.tsx'
 import Button from '@/components/ui/Button.tsx'
+import OnlineOnlyNotice from '@/components/ui/OnlineOnlyNotice.tsx'
 
 const INVITE_STATUS_LABEL: Record<string, string> = {
   pendente: 'Pendente', aceito: 'Aceito', recusado: 'Recusado', cancelado: 'Cancelado',
@@ -51,11 +52,17 @@ export default function UsersInvitesList() {
           <p className="text-caption text-gray-400">{farm?.name} · somente leitura</p>
         </div>
         {can.manageUsers && (
-          <Button size="sm" variant="secondary" icon={<UserCog size={15} />} onClick={() => navigate('/access')}>
+          <Button size="sm" variant="secondary" icon={<UserCog size={15} />} onClick={() => navigate('/access')} disabled title="Disponível no modo online">
             Gerenciar
           </Button>
         )}
       </div>
+
+      {/* Modo local (escopo §6.5): consulta visível, com o aviso padrão. */}
+      <OnlineOnlyNotice
+        className="mb-4"
+        description="Outros usuários e convites só existem com contas online. No modo local, você é o único usuário."
+      />
 
       <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5 flex flex-col gap-3">
         <p className="text-[11px] font-semibold uppercase tracking-widest text-gray-400">Usuários vinculados</p>

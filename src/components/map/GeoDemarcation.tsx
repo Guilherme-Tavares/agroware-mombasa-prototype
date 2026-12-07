@@ -290,7 +290,7 @@ export default function GeoDemarcation({ onCancel, onFail, mode, onModeChange }:
   const [saving, setSaving]       = useState(false)
 
   const [target, setTarget]   = useState<Target>('property')
-  const [name, setName]       = useState(farm?.name ?? 'Sítio Santa Fé')
+  const [name, setName]       = useState(farm?.name ?? '')
   const [city, setCity]       = useState(farm?.city ?? '')
   const [uf, setUf]           = useState(farm?.state ?? '')
   const [divType, setDivType] = useState<DivisionType>('pasto')
@@ -381,7 +381,7 @@ export default function GeoDemarcation({ onCancel, onFail, mode, onModeChange }:
           polygon:   relative,
           totalArea: parseFloat(areaHa.toFixed(1)),
           perimeter: parseFloat(perimeterM.toFixed(0)),
-          name:      name.trim() || 'Sítio Santa Fé',
+          name:      name.trim() || farm?.name || '',
           city:      city.trim(),
           state:     uf.trim().toUpperCase(),
         })

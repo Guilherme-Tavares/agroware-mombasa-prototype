@@ -1,11 +1,16 @@
+import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { motion } from 'framer-motion'
-import { ChevronLeft, Bell, Scale, Sun, Globe, MapPin } from 'lucide-react'
+import { ChevronLeft, Bell, Scale, Sun, Globe, MapPin, Trash2, HardDrive } from 'lucide-react'
 import type { ReactNode } from 'react'
 
 import { useFarmStore } from '@/store/useFarmStore'
 import { useToast } from '@/hooks/useToast'
 import Select from '@/components/ui/Select.tsx'
+import Button from '@/components/ui/Button.tsx'
+import Input from '@/components/ui/Input.tsx'
+import Modal from '@/components/ui/Modal.tsx'
+import { clearIdb } from '@/lib/idb'
 import type { Theme, WeightUnit } from '@/types/domain'
 
 function Row({ icon, title, desc, control }: {
@@ -32,6 +37,24 @@ export default function Settings() {
   const farms    = useFarmStore((s) => s.farms)
   const updateUserConfig  = useFarmStore((s) => s.updateUserConfig)
   const setActiveProperty = useFarmStore((s) => s.setActiveProperty)
+
+  // Utilidade do dispositivo (não é a remoção de conta do RF02, fora do escopo):
+  // apaga a base local inteira, com dupla confirmação.
+  const [eraseOpen, setEraseOpen] = useState(false)
+  const [eraseText, setEraseText] = useState('')
+  const [erasing, setErasing] = useState(false)
+  const eraseConfirmed = eraseText.trim().toUpperCase() === 'APAGAR'
+
+  async function handleErase() {
+    if (!eraseConfirmed) return
+    setErasing(true)
+    try {
+      await clearIdb()
+    } finally {
+      // Recarrega na hora: o estado em memória não pode voltar a ser gravado.
+      window.location.replace('/login')
+    }
+  }
 
   function set<K extends 'theme' | 'language' | 'weightUnit' | 'alertsEnabled' | 'defaultPropertyId'>(
     key: K, value: NonNullable<typeof config>[K],
@@ -150,9 +173,59 @@ export default function Settings() {
       </div>
 
       <p className="text-caption text-gray-400 mt-4 px-1">
-        Algumas preferências (tema escuro, unidade em arroba) são aplicadas
-        progressivamente nas telas conforme a evolução do protótipo.
+        O tema escuro e a exibição de pesos em arrobas ainda não são aplicados às telas.
       </p>
+
+      {/* Dados deste dispositivo */}
+      <div className="mt-6 bg-white rounded-2xl border border-gray-100 shadow-sm p-5 flex flex-col gap-3">
+        <div className="flex items-center gap-3">
+          <span className="w-9 h-9 rounded-lg bg-gray-50 text-gray-500 flex items-center justify-center shrink-0">
+            <HardDrive size={16} />
+          </span>
+          <div className="min-w-0">
+            <p className="text-body font-medium text-gray-900">Dados deste dispositivo</p>
+            <p className="text-caption text-gray-400">
+              Conta local, propriedades, registros e mapa offline ficam guardados só neste navegador.
+            </p>
+          </div>
+        </div>
+        <div>
+          <Button variant="ghost" icon={<Trash2 size={15} />} onClick={() => setEraseOpen(true)} className="text-alert">
+            Apagar todos os dados deste dispositivo
+          </Button>
+        </div>
+      </div>
+
+      <Modal
+        isOpen={eraseOpen}
+        onClose={() => { if (!erasing) { setEraseOpen(false); setEraseText('') } }}
+        title="Apagar todos os dados deste dispositivo?"
+        size="sm"
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => { setEraseOpen(false); setEraseText('') }} disabled={erasing}>
+              Cancelar
+            </Button>
+            <Button variant="danger" icon={<Trash2 size={15} />} onClick={handleErase} disabled={!eraseConfirmed} loading={erasing}>
+              Apagar tudo
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-4">
+          <p className="text-body text-gray-600">
+            Isso remove deste navegador a conta local, todas as propriedades e registros e o mapa
+            offline baixado. <strong>Não há como desfazer</strong>, e nada é guardado fora do
+            dispositivo. O aplicativo volta à tela de criação de conta.
+          </p>
+          <Input
+            label="Digite APAGAR para confirmar"
+            value={eraseText}
+            onChange={(e) => setEraseText(e.target.value)}
+            autoComplete="off"
+          />
+        </div>
+      </Modal>
     </motion.div>
   )
 }

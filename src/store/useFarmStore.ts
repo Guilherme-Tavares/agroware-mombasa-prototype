@@ -36,7 +36,7 @@ import type {
   NotificationUser,
   Refill,
 } from '@/types/domain'
-import type { MockData } from '@/data/mockFarm'
+import { FORAGE_SPECIES } from '@/data/forageSpecies'
 import { calculateHPPercentage } from '@/utils/hp-system'
 import { formatDate } from '@/utils/format'
 import { persistStorage, reportRehydrateErrors } from '@/store/persistStorage'
@@ -233,9 +233,9 @@ interface FarmState {
   notificationUsers: NotificationUser[]
 
   // ── Ações ──
-  seedFromMock: (data: MockData) => void
+  /** Cria a conta local do dispositivo (modo local do TCC II, escopo §6.5). */
+  registerLocalUser: (name: string) => void
   setActiveProperty: (propertyId: string) => void
-  setCurrentUser: (userId: string) => void
   updateCurrentUser: (updates: Partial<User>) => void
   updateUserConfig: (updates: Partial<UserConfig>) => void
   // Multiusuário (RF08–RF11)
@@ -313,7 +313,7 @@ const emptyState = {
   farms: [],
   activePropertyId: null,
   divisions: [],
-  forages: [],
+  forages: FORAGE_SPECIES,
   foragePlantings: [],
   feedTroughs: [],
   herds: [],
@@ -341,51 +341,31 @@ const emptyState = {
   notificationUsers: [],
 }
 
+/** Estado gravado no IndexedDB: tudo, menos o catálogo global. */
+type PersistedFarmState = Omit<FarmState, 'forages'>
+
 export const useFarmStore = create<FarmState>()(
   persist(
     (set) => ({
       ...emptyState,
 
-      // Carrega o dataset mock completo. A propriedade ativa padrão é a
-      // `data.farm` (Sítio Santa Fé); `data.farms` é o catálogo selecionável.
-      seedFromMock: (data) =>
-        set({
-          user: data.user,
-          currentUserId: data.user.id,
-          users: data.users,
-          userConfig: data.userConfig,
-          userProperties: data.userProperties,
-          invitations: data.invitations,
-          farm: data.farm,
-          farms: data.farms,
-          activePropertyId: data.farm.id,
-          divisions: data.divisions,
-          forages: data.forages,
-          foragePlantings: data.foragePlantings,
-          feedTroughs: data.feedTroughs,
-          herds: data.herds,
-          bovines: data.bovines,
-          bovinePhotos: data.bovinePhotos,
-          seasons: data.seasons,
-          weighings: data.weighings,
-          medications: data.medications,
-          medicationStocks: data.medicationStocks,
-          medicationApplications: data.medicationApplications,
-          sanitaryEvents: data.sanitaryEvents,
-          feeds: data.feeds,
-          feedStocks: data.feedStocks,
-          allocations: data.allocations,
-          memberships: data.memberships,
-          seasonPassages: data.seasonPassages,
-          bovineTransfers: data.bovineTransfers,
-          tasks: data.tasks,
-          expenseCategories: data.expenseCategories,
-          expenses: data.expenses,
-          saleLots: data.saleLots,
-          saleLotBovines: data.saleLotBovines,
-          sales: data.sales,
-          notifications: data.notifications,
-          notificationUsers: data.notificationUsers,
+      // Conta local (RF01 no modo local): nome obrigatório, sem e-mail nem
+      // senha. O usuário local passa a ser o usuário corrente, base do vínculo
+      // de produtor criado em `addProperty`. Só existe uma conta por dispositivo.
+      registerLocalUser: (name) =>
+        set((state) => {
+          if (state.user) return state
+          const now = new Date().toISOString()
+          const user: User = {
+            id: crypto.randomUUID(), name: name.trim(), email: null, phone: null, online: false,
+            active: true, createdAt: now, updatedAt: now,
+          }
+          const userConfig: UserConfig = {
+            id: crypto.randomUUID(), userId: user.id, defaultPropertyId: null, theme: 'claro',
+            language: 'pt-BR', weightUnit: 'kg', alertsEnabled: true,
+            active: true, createdAt: now, updatedAt: now,
+          }
+          return { user, users: [user], currentUserId: user.id, userConfig }
         }),
 
       // Troca a propriedade ativa (RF06). Mantém `farm` em sincronia com a
@@ -394,12 +374,6 @@ export const useFarmStore = create<FarmState>()(
         set((state) => {
           const next = state.farms.find((f) => f.id === propertyId)
           return next ? { activePropertyId: propertyId, farm: next } : state
-        }),
-
-      setCurrentUser: (userId) =>
-        set((state) => {
-          const u = state.users.find((x) => x.id === userId)
-          return u ? { currentUserId: userId, user: u } : state
         }),
 
       updateCurrentUser: (updates) =>
@@ -639,9 +613,14 @@ export const useFarmStore = create<FarmState>()(
                 },
               ]
             : state.userProperties
+          // A primeira propriedade vira também a propriedade padrão (RF07).
+          const userConfig = state.userConfig && !state.userConfig.defaultPropertyId
+            ? { ...state.userConfig, defaultPropertyId: farm.id }
+            : state.userConfig
           return {
             farms: [...state.farms, farm],
             userProperties,
+            userConfig,
             farm,
             activePropertyId: farm.id,
           }
@@ -1125,12 +1104,24 @@ export const useFarmStore = create<FarmState>()(
     }),
     {
       name: 'agroware:farm',
-      storage: persistStorage<FarmState>(),
+      storage: persistStorage<PersistedFarmState>(),
+      // O catálogo de espécies forrageiras é global e vem do código.
+      partialize: (state) => {
+        const persisted: Partial<FarmState> = { ...state }
+        delete persisted.forages
+        return persisted as PersistedFarmState
+      },
       // Toda mudança de forma do estado sobe a versão e acrescenta um passo
       // encadeado em `migrate` (`if (version < N) state = ...`). Nenhum passo
-      // descarta dados: coleções ausentes vêm do estado inicial pelo merge.
-      version: 1,
-      migrate: (persistedState: unknown) => persistedState as FarmState,
+      // descarta dados do usuário: coleções ausentes vêm do estado inicial
+      // pelo merge.
+      // v2: o catálogo de forrageiras deixa de ser gravado.
+      version: 2,
+      migrate: (persistedState: unknown, version: number) => {
+        const state = persistedState as PersistedFarmState & { forages?: unknown }
+        if (version < 2) delete state.forages
+        return state
+      },
       onRehydrateStorage: reportRehydrateErrors<FarmState>(),
     },
   ),

@@ -13,7 +13,6 @@ import {
 import { addDays, addMonths, differenceInCalendarDays, differenceInDays, format, parseISO } from 'date-fns'
 import { ptBR } from 'date-fns/locale'
 
-import { useAuthStore } from '@/store/useAuthStore'
 import { useFarmStore } from '@/store/useFarmStore'
 import Card from '@/components/ui/Card.tsx'
 import Badge from '@/components/ui/Badge.tsx'
@@ -59,11 +58,13 @@ interface KPICardProps {
   icon:    React.ReactNode
   accent?: 'green' | 'warning' | 'alert'
   delay?:  number
+  /** Sem dado para calcular: mostra "—" em vez de um zero enganoso. */
+  empty?:  boolean
 }
 
-function KPICard({ label, value, suffix = '', decimals = 0, icon, accent = 'green', delay = 0 }: KPICardProps) {
+function KPICard({ label, value, suffix = '', decimals = 0, icon, accent = 'green', delay = 0, empty = false }: KPICardProps) {
   const animated = useCountUp(value, 1100)
-  const displayed = animated.toFixed(decimals).replace('.', ',')
+  const displayed = empty ? '—' : animated.toFixed(decimals).replace('.', ',')
 
   const accentClasses: Record<string, string> = {
     green:   'bg-primary-bg text-primary',
@@ -80,13 +81,16 @@ function KPICard({ label, value, suffix = '', decimals = 0, icon, accent = 'gree
       <Card className="hover:-translate-y-0.5 hover:shadow-floating transition-all duration-200 cursor-default">
         <div className="flex items-start justify-between gap-3">
           <div className="flex-1 min-w-0">
-            <p className="text-caption text-gray-400 uppercase tracking-wide font-medium">{label}</p>
-            <p className="mt-1 font-data text-[28px] font-medium text-gray-900 leading-none tabular-nums">
+            <p className="text-[11px] sm:text-caption text-gray-400 uppercase tracking-wide font-medium leading-tight">{label}</p>
+            <p className="mt-1 font-data text-[22px] sm:text-[28px] font-medium text-gray-900 leading-none tabular-nums">
               {displayed}
-              {suffix && <span className="text-caption text-gray-400 ml-1 font-sans font-normal">{suffix}</span>}
+              {suffix && !empty && (
+                <span className="block sm:inline text-caption text-gray-400 sm:ml-1 mt-1 sm:mt-0 font-sans font-normal">{suffix}</span>
+              )}
             </p>
           </div>
-          <div className={`shrink-0 w-10 h-10 rounded-xl flex items-center justify-center ${accentClasses[accent]}`}>
+          {/* No celular o ícone sai, para o rótulo e o número caberem em três colunas. */}
+          <div className={`hidden sm:flex shrink-0 w-10 h-10 rounded-xl items-center justify-center ${accentClasses[accent]}`}>
             {icon}
           </div>
         </div>
@@ -198,9 +202,21 @@ function IllustratedFarmSvg() {
 }
 
 function MapPreview() {
-  const farm     = useFarmStore((s) => s.farm)
-  const forages  = useFarmStore((s) => s.forages)
-  const navigate = useNavigate()
+  const farm      = useFarmStore((s) => s.farm)
+  const forages   = useFarmStore((s) => s.forages)
+  const divisions = useFarmStore((s) => s.divisions)
+  const navigate  = useNavigate()
+
+  const hasOutline = (farm?.polygon.length ?? 0) >= 3 || (farm?.geoPolygon?.length ?? 0) >= 3
+  // Legenda só com as espécies plantadas nas divisões desta propriedade.
+  const usedForages = useMemo(() => {
+    const ids = new Set(
+      divisions
+        .filter((d) => d.farmId === farm?.id && d.active !== false && d.forageId)
+        .map((d) => d.forageId),
+    )
+    return forages.filter((f) => ids.has(f.id))
+  }, [divisions, forages, farm])
 
   const farmGeo = farm?.geoPolygon ?? []
   const [satFailed, setSatFailed] = useState(false)
@@ -221,7 +237,20 @@ function MapPreview() {
       </div>
 
       <div className="relative h-60 rounded-xl overflow-hidden bg-[#EFF6E8] border border-gray-200">
-        {useSatellite ? (
+        {!hasOutline ? (
+          <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 p-6 text-center">
+            <span className="w-11 h-11 rounded-full bg-white text-primary flex items-center justify-center shadow-sm">
+              <Map size={20} />
+            </span>
+            <div>
+              <p className="text-body font-medium text-gray-900">Propriedade ainda sem contorno</p>
+              <p className="text-caption text-gray-500 mt-0.5">
+                Demarque os limites no mapa para ver aqui as divisões, os rebanhos e os cochos.
+              </p>
+            </div>
+            <Button size="sm" onClick={() => navigate('/map')}>Demarcar no mapa</Button>
+          </div>
+        ) : useSatellite ? (
           <Suspense fallback={<IllustratedFarmSvg />}>
             <SatellitePreview onFail={handleSatFail} />
           </Suspense>
@@ -230,17 +259,17 @@ function MapPreview() {
         )}
         {/* Sobreposição clicável: a prévia inteira abre o mapa completo
             (o preview é não-interativo, então cobrir não atrapalha nada). */}
-        <button
+        {hasOutline && <button
           type="button"
           onClick={() => navigate('/map')}
           aria-label="Abrir mapa completo"
           className="absolute inset-0 z-10 cursor-pointer bg-transparent rounded-xl focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-        />
+        />}
       </div>
 
       {/* Legend */}
-      <div className="flex flex-wrap items-center gap-3 mt-3">
-        {forages.map((f) => (
+      {hasOutline && <div className="flex flex-wrap items-center gap-3 mt-3">
+        {usedForages.map((f) => (
           <div key={f.id} className="flex items-center gap-1.5">
             <span
               className="w-3 h-3 rounded-sm shrink-0"
@@ -253,7 +282,7 @@ function MapPreview() {
           <span className="w-3 h-3 rounded-full bg-alert shrink-0" />
           <span className="text-caption text-gray-400">{t('dashboard.criticalTrough')}</span>
         </div>
-      </div>
+      </div>}
     </div>
   )
 }
@@ -602,7 +631,7 @@ function QuickActions() {
 // ─── Dashboard ────────────────────────────────────────────────────────────────
 
 export default function Dashboard() {
-  const producerName = useAuthStore((s) => s.producerName)
+  const userName = useFarmStore((s) => s.user?.name ?? '')
   const farm         = useFarmStore((s) => s.farm)
   const bovines      = useFarmStore((s) => s.bovines)
   const herds        = useFarmStore((s) => s.herds)
@@ -611,16 +640,16 @@ export default function Dashboard() {
 
   const [activeTab, setActiveTab] = useState<'map' | 'alerts'>('map')
 
-  const firstName = producerName.split(' ')[0]
+  const firstName = userName.split(' ')[0]
   const greeting  = greetingByHour()
 
   // KPIs derivados do dataset expandido (apenas a propriedade ativa).
   const herdIds        = useMemo(() => new Set(herds.filter((h) => h.farmId === farm?.id).map((h) => h.id)), [herds, farm])
   const totalBovines   = useMemo(() => bovines.filter((b) => (!b.propertyId || b.propertyId === farm?.id) && b.active !== false).length, [bovines, farm])
-  const avgGMD         = useMemo(() => {
-    const ps = passages.filter((p) => herdIds.has(p.herdId))
-    return ps.length ? ps.reduce((s, p) => s + p.gmd, 0) / ps.length : 0
-  }, [passages, herdIds])
+  const farmPassages   = useMemo(() => passages.filter((p) => herdIds.has(p.herdId)), [passages, herdIds])
+  const avgGMD         = farmPassages.length
+    ? farmPassages.reduce((s, p) => s + p.gmd, 0) / farmPassages.length
+    : 0
   const activeAlertCount = alerts.length
 
   return (
@@ -659,6 +688,7 @@ export default function Dashboard() {
           value={avgGMD}
           suffix="kg/dia"
           decimals={3}
+          empty={farmPassages.length === 0}
           icon={<TrendingUp size={18} />}
           accent="green"
           delay={0.1}

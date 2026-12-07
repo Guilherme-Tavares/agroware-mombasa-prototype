@@ -98,7 +98,7 @@ function IllustratedDemarcation({
 
   // ── Modal state ──
   const [showModal, setShowModal]   = useState(false)
-  const [farmName, setFarmName]     = useState(farm?.name ?? 'Sítio Santa Fé')
+  const [farmName, setFarmName]     = useState(farm?.name ?? '')
   const [city, setCity]             = useState(farm?.city ?? '')
   const [uf, setUf]                 = useState(farm?.state ?? '')
   const [saving, setSaving]         = useState(false)
@@ -184,7 +184,7 @@ function IllustratedDemarcation({
         polygon:   points,
         totalArea: parseFloat(areaHa.toFixed(1)),
         perimeter: parseFloat(perimeterM.toFixed(0)),
-        name:      farmName.trim() || 'Sítio Santa Fé',
+        name:      farmName.trim() || farm?.name || '',
         city:      city.trim(),
         state:     uf.trim().toUpperCase(),
       })

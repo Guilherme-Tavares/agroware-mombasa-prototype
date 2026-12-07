@@ -218,7 +218,7 @@ export default function MapPage() {
         } else if (mapMode.divisionId) {
           // Division must be inside farm and must not overlap other divisions.
           // Skip when unchanged (same ref = no anchor dragged) so confirming
-          // without editing never blocks, even if mock vertices touch a boundary.
+          // without editing never blocks, even if existing vertices touch a boundary.
           const editedDiv = divisions.find((d) => d.id === mapMode.divisionId)
           if (poly !== editedDiv?.geoPolygon && farm?.geoPolygon && farm.geoPolygon.length >= 3) {
             const farmPts = farm.geoPolygon.map(geoToPoint)
@@ -300,7 +300,7 @@ export default function MapPage() {
 
       } else if (mapMode.divisionId && farm) {
         // Skip validation when unchanged (same ref = no anchor dragged) so
-        // confirming without editing never blocks, even if mock vertices touch
+        // confirming without editing never blocks, even if existing vertices touch
         // a boundary.
         const editedDiv = divisions.find((d) => d.id === mapMode.divisionId)
         if (poly !== editedDiv?.polygon) {
@@ -534,7 +534,7 @@ export default function MapPage() {
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <KPIPill icon={<Beef size={14} />}          label="Cabeças"  value={totalHead.toString()} />
-          <KPIPill icon={<TrendingUp size={14} />}    label="GMD méd." value={formatGMD(avgGMD)} />
+          <KPIPill icon={<TrendingUp size={14} />}    label="GMD méd." value={seasonPassages.length ? formatGMD(avgGMD) : '—'} />
           <KPIPill
             icon={<AlertTriangle size={14} />}
             label="Críticos"

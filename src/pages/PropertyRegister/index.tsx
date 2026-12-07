@@ -29,6 +29,8 @@ export default function PropertyRegister() {
   const { id }      = useParams<{ id: string }>()
   const isEdit      = Boolean(id)
   const currentUserId = useFarmStore((s) => s.currentUserId)
+  // Primeiro acesso: ainda não há propriedade (fluxo conta → propriedade → painel).
+  const isFirstProperty = useFarmStore((s) => s.farms.length === 0)
   const existing    = useFarmStore((s) => s.farms.find((f) => f.id === id))
   const addProperty = useFarmStore((s) => s.addProperty)
   const updateProperty = useFarmStore((s) => s.updateProperty)
@@ -79,17 +81,24 @@ export default function PropertyRegister() {
           createdAt: now,
           updatedAt: now,
         })
-        toast.success('Propriedade criada. Agora demarque o contorno.')
+        toast.success(isFirstProperty
+          ? 'Propriedade criada. Bem-vindo ao painel.'
+          : 'Propriedade criada.')
         setSaving(false)
-        navigate('/demarcation')
+        navigate('/', { replace: true })
       }
     }, 600)
   }
 
   return (
     <FormScreen
-      title={isEdit ? 'Editar propriedade' : 'Nova propriedade'}
-      subtitle={isEdit ? 'Atualize os dados da propriedade' : 'Você será o dono e produtor da propriedade criada'}
+      title={isEdit ? 'Editar propriedade' : isFirstProperty ? 'Cadastre sua propriedade' : 'Nova propriedade'}
+      subtitle={isEdit
+        ? 'Atualize os dados da propriedade'
+        : isFirstProperty
+          ? 'Primeiro passo: depois disso, o painel e o mapa ficam disponíveis'
+          : 'Você será o dono e produtor da propriedade criada'}
+      hideBack={!isEdit && isFirstProperty}
       submitLabel={isEdit ? 'Atualizar' : 'Criar propriedade'}
       onSubmit={handleSave}
       saving={saving}

@@ -1,74 +1,46 @@
 import { useState, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { motion, AnimatePresence } from 'framer-motion'
-import { Wifi, WifiOff, ChevronRight } from 'lucide-react'
+import { motion } from 'framer-motion'
+import { Wifi, WifiOff, ChevronRight, UserRound } from 'lucide-react'
 
 import { useAuthStore } from '@/store/useAuthStore'
 import { useFarmStore } from '@/store/useFarmStore'
 import { useUIStore } from '@/store/useUIStore'
 import AgrowareLogo from '@/assets/logo/AgrowareLogo.tsx'
 import sceneImg from '@/assets/illustrations/mombasa-scene.png'
-import Input from '@/components/ui/Input.tsx'
 import Button from '@/components/ui/Button.tsx'
 
-// ─── Animations ───────────────────────────────────────────────────────────────
-
-const formVariants = {
-  initial: { opacity: 0, y: 20 },
-  animate: { opacity: 1, y: 0, transition: { duration: 0.4, ease: [0, 0, 0.2, 1] as [number, number, number, number] } },
-  exit:    { opacity: 0, y: -10, transition: { duration: 0.2 } },
-}
-
-// ─── Component ────────────────────────────────────────────────────────────────
-
-type LoginMode = 'email' | 'offline'
+// Entrada do aplicativo no modo local (escopo §6.5). Sem conta no dispositivo,
+// registra a conta local (só o nome); com conta, entra com ela. O modo online
+// (e-mail e senha) aparece desativado, com o aviso padrão.
 
 export default function Login() {
   const navigate = useNavigate()
-  const { login, loginOffline } = useAuthStore()
-  const updateCurrentUser = useFarmStore((s) => s.updateCurrentUser)
+  const login = useAuthStore((s) => s.login)
+  const localUser = useFarmStore((s) => s.user)
+  const registerLocalUser = useFarmStore((s) => s.registerLocalUser)
   const setSidebarOpen = useUIStore((s) => s.setSidebarOpen)
+  const [loading, setLoading] = useState(false)
 
-  // Modo offline é o único habilitado no protótipo; o online fica visível porém
-  // desabilitado (decisão 5.6 do documento de alinhamento).
-  const [mode, setMode] = useState<LoginMode>('offline')
-  const [email, setEmail]       = useState('')
-  const [password, setPassword] = useState('')
-  const [loading, setLoading]   = useState(false)
-
-  // Campo "Seu nome" NÃO-controlado (via ref): o teste estático provou que o
-  // teclado capitaliza em inputs HTML puros, mas não no nosso input controlado
-  // pelo React — o React reescreve o `value` do elemento e isso suprime a
-  // capitalização automática do teclado no Samsung Internet. Lemos o valor no
-  // submit.
+  // Campo "Seu nome" NÃO-controlado (via ref): o teclado capitaliza em inputs
+  // HTML puros, mas não no input controlado pelo React (o React reescreve o
+  // `value` e isso suprime a capitalização automática no Samsung Internet).
+  // Lemos o valor no envio.
   const nameRef = useRef<HTMLInputElement>(null)
 
-  function handleEmailLogin(e: React.FormEvent) {
-    e.preventDefault()
-    setLoading(true)
-    setTimeout(() => {
-      const derivedName = email.split('@')[0].replace(/[._-]/g, ' ') || ''
-      login(derivedName, email)
-      setSidebarOpen(false)
-      navigate('/', { replace: true })
-    }, 600)
+  function enter() {
+    login()
+    setSidebarOpen(false)
+    // Sem propriedade, a guarda de rotas leva ao cadastro da primeira.
+    navigate('/', { replace: true })
   }
 
-  function handleOfflineLogin() {
+  function handleRegister() {
     const nameValue = (nameRef.current?.value ?? '').trim()
     if (!nameValue) { nameRef.current?.focus(); return }
     setLoading(true)
-    setTimeout(() => {
-      loginOffline(nameValue)
-      updateCurrentUser({ name: nameValue, email: null, online: false })
-      setSidebarOpen(false)
-      navigate('/', { replace: true })
-    }, 500)
-  }
-
-  function switchMode(next: LoginMode) {
-    setLoading(false)
-    setMode(next)
+    registerLocalUser(nameValue)
+    enter()
   }
 
   return (
@@ -103,145 +75,89 @@ export default function Login() {
             </div>
           </div>
 
-          {/* Mode toggle pills — modo online desabilitado no protótipo */}
+          {/* Modo online: visível, porém desativado no modo local. */}
           <div className="flex rounded-lg bg-gray-100 p-1 gap-1">
             <button
               type="button"
               disabled
               aria-disabled="true"
-              title="Disponível apenas no modo online (indisponível no protótipo)"
-              className={[
-                'flex-1 flex items-center justify-center gap-1 py-2 rounded-md text-button transition-all duration-200',
-                'text-gray-300 cursor-not-allowed opacity-60',
-              ].join(' ')}
+              title="Disponível no modo online"
+              className="flex-1 flex items-center justify-center gap-1 py-2 rounded-md text-button text-gray-300 cursor-not-allowed opacity-60"
             >
               <Wifi size={14} />
-              Entrar com email
+              E-mail
               <span className="text-[9px] font-medium uppercase tracking-wide bg-gray-200 text-gray-500 px-1.5 py-0.5 rounded">
                 Online
               </span>
             </button>
-            <button
-              type="button"
-              onClick={() => switchMode('offline')}
-              className={[
-                'flex-1 flex items-center justify-center gap-1 py-2 rounded-md text-button transition-all duration-200',
-                mode === 'offline'
-                  ? 'bg-white text-gray-900 shadow-sm'
-                  : 'text-gray-400 hover:text-gray-600',
-              ].join(' ')}
-            >
+            <span className="flex-1 flex items-center justify-center gap-1 py-2 rounded-md text-button bg-white text-gray-900 shadow-sm">
               <WifiOff size={14} />
-              Entrar offline
-            </button>
+              Conta local
+            </span>
           </div>
 
-          {/* Form — animated mode switch */}
-          <AnimatePresence mode="wait" initial={false}>
-            {mode === 'email' ? (
-              <motion.form
-                key="email-form"
-                variants={formVariants}
-                initial="initial"
-                animate="animate"
-                exit="exit"
-                onSubmit={handleEmailLogin}
-                className="space-y-5"
-              >
-                <Input
-                  label="Email"
-                  type="email"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  autoComplete="email"
-                  required
-                />
-                <Input
-                  label="Senha"
-                  type="password"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  autoComplete="current-password"
-                  required
-                />
-                <Button
-                  type="submit"
-                  variant="primary"
-                  fullWidth
-                  loading={loading}
-                  icon={<ChevronRight size={16} />}
-                  iconPosition="right"
-                >
-                  Entrar
-                </Button>
-              </motion.form>
-            ) : (
-              <motion.div
-                key="offline-form"
-                variants={formVariants}
-                initial="initial"
-                animate="animate"
-                exit="exit"
-                // SEM <form> de propósito: neste navegador (Samsung Internet) um
-                // <input> dentro de <form> não dispara a capitalização do teclado
-                // (nem com autocapitalize no input nem no form). Submetemos pelo
-                // botão (onClick) e pela tecla Enter, com validação em JS.
-                className="space-y-5"
-              >
-                <div className="rounded-lg bg-gray-50 border border-gray-200 px-4 py-3">
-                  <p className="text-caption text-gray-400">
-                    Modo offline: seus dados ficam apenas neste dispositivo.
-                  </p>
+          {localUser ? (
+            <div className="space-y-5">
+              <div className="flex items-center gap-3 rounded-lg bg-gray-50 border border-gray-200 px-4 py-3">
+                <span className="w-10 h-10 rounded-full bg-primary text-white flex items-center justify-center shrink-0">
+                  <UserRound size={18} />
+                </span>
+                <div className="min-w-0">
+                  <p className="text-body font-medium text-gray-900 truncate">{localUser.name}</p>
+                  <p className="text-caption text-gray-400">Conta local deste dispositivo</p>
                 </div>
-                {/* Campo "Seu nome" como <input> simples, SEM placeholder — espelha
-                    o elemento do site cujo teclado capitaliza. O label flutuante do
-                    componente Input depende de placeholder=" " (truque CSS peer),
-                    o último atributo que ainda nos diferenciava daquele elemento.
-                    Por isso aqui usamos label fixo em cima e um input puro. */}
-                <div className="flex flex-col gap-1.5">
-                  <label htmlFor="login-name" className="text-xs font-medium text-primary">
-                    Seu nome <span className="text-alert">*</span>
-                  </label>
-                  <input
-                    id="login-name"
-                    name="nome"
-                    ref={nameRef}
-                    type="text"
-                    autoComplete="given-name"
-                    required
-                    onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); handleOfflineLogin() } }}
-                    className="block w-full rounded-input border border-gray-200 bg-white text-body text-gray-900 py-3 px-4 outline-none transition-all duration-150 focus:border-primary focus:ring-1 focus:ring-primary"
-                  />
-                </div>
-                <Button
-                  type="button"
-                  onClick={handleOfflineLogin}
-                  variant="secondary"
-                  fullWidth
-                  loading={loading}
-                  icon={<WifiOff size={16} />}
-                >
-                  Entrar offline
-                </Button>
-              </motion.div>
-            )}
-          </AnimatePresence>
-
-          {/* First-access link */}
-          <p className="text-center text-caption text-gray-400">
-            Primeiro acesso?{' '}
-            <button
-              type="button"
-              onClick={() => {
-                switchMode('offline')
-                // Foca o campo "Seu nome" (abre o teclado no mobile).
-                requestAnimationFrame(() => document.getElementById('login-name')?.focus())
-              }}
-              className="text-primary underline underline-offset-2 hover:text-primary-dark transition-colors"
-            >
-              Informe seu nome e comece offline
-            </button>
-          </p>
+              </div>
+              <Button
+                type="button"
+                onClick={enter}
+                variant="primary"
+                fullWidth
+                icon={<ChevronRight size={16} />}
+                iconPosition="right"
+              >
+                Entrar
+              </Button>
+            </div>
+          ) : (
+            // SEM <form> de propósito: no Samsung Internet um <input> dentro de
+            // <form> não dispara a capitalização do teclado. O envio é pelo botão
+            // e pela tecla Enter, com validação em JS.
+            <div className="space-y-5">
+              <div className="rounded-lg bg-gray-50 border border-gray-200 px-4 py-3">
+                <p className="text-caption text-gray-500">
+                  Crie sua conta local para começar. Seus dados ficam apenas neste dispositivo.
+                </p>
+              </div>
+              {/* Input puro com label fixo (sem o label flutuante do componente
+                  Input, que depende de placeholder): mantém a capitalização. */}
+              <div className="flex flex-col gap-1.5">
+                <label htmlFor="login-name" className="text-xs font-medium text-primary">
+                  Seu nome <span className="text-alert">*</span>
+                </label>
+                <input
+                  id="login-name"
+                  name="nome"
+                  ref={nameRef}
+                  type="text"
+                  autoComplete="name"
+                  required
+                  onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); handleRegister() } }}
+                  className="block w-full rounded-input border border-gray-200 bg-white text-body text-gray-900 py-3 px-4 outline-none transition-all duration-150 focus:border-primary focus:ring-1 focus:ring-primary"
+                />
+              </div>
+              <Button
+                type="button"
+                onClick={handleRegister}
+                variant="primary"
+                fullWidth
+                loading={loading}
+                icon={<ChevronRight size={16} />}
+                iconPosition="right"
+              >
+                Criar conta e começar
+              </Button>
+            </div>
+          )}
         </motion.div>
       </div>
     </div>

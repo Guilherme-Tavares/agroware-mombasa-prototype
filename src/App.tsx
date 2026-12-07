@@ -4,14 +4,12 @@ import { router } from './routes.tsx'
 import { ToastContainer } from '@/components/ui/Toast.tsx'
 import ErrorBoundary from '@/components/ErrorBoundary.tsx'
 import HydrationGate from '@/components/layout/HydrationGate.tsx'
-import { useDevShortcuts } from '@/hooks/useDevShortcuts.ts'
+import UpdatePrompt from '@/components/layout/UpdatePrompt.tsx'
 import { useFarmStore } from '@/store/useFarmStore'
 
 // Só monta depois da hidratação (HydrationGate): o reconcile grava no store, e
 // uma gravação antes da leitura do IndexedDB apagaria os dados salvos.
 function AppContent() {
-  useDevShortcuts()
-
   // Reconcilia as notificações derivadas dos dados ao iniciar e quando muda a
   // propriedade ativa ou o usuário corrente (RF67).
   const reconcileNotifications = useFarmStore((s) => s.reconcileNotifications)
@@ -25,6 +23,7 @@ function AppContent() {
     <>
       <RouterProvider router={router} />
       <ToastContainer />
+      <UpdatePrompt />
     </>
   )
 }

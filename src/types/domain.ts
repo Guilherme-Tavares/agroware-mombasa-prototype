@@ -4,8 +4,8 @@
 // Espelha a seção 8 do escopo consolidado e o modelo físico (mombasa_ddl.sql,
 // 32 tabelas). Convenção: nomes de entidade e campo em inglês; valores de enum
 // em português, idênticos ao DDL. Campos transversais de auditoria
-// (createdAt, updatedAt, active) e FKs por propriedade são opcionais no
-// protótipo para não quebrar construtores existentes; o mock os popula sempre.
+// (createdAt, updatedAt, active) e FKs por propriedade são opcionais no tipo
+// para não quebrar construtores existentes; os cadastros os preenchem.
 //
 // Nota de modelagem: para preservar o build durante a Fase 0, as entidades que
 // já existiam mantêm seus nomes. Entidades novas do escopo são adicionadas.

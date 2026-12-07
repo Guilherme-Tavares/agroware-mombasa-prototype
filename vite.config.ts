@@ -7,7 +7,9 @@ export default defineConfig({
   plugins: [
     react(),
     VitePWA({
-      registerType: 'autoUpdate',
+      // 'prompt': a nova versão espera o usuário confirmar (UpdatePrompt), em vez
+      // de trocar a aplicação no meio de um cadastro.
+      registerType: 'prompt',
       manifest: {
         name: 'Agroware Mombasa',
         short_name: 'Agroware',
@@ -48,10 +50,8 @@ export default defineConfig({
       '@': fileURLToPath(new URL('./src', import.meta.url)),
     },
   },
-  // `npm run preview` exposto via Cloudflare quick tunnel: a URL muda a cada
-  // execução, então liberamos todos os subdomínios *.trycloudflare.com (o prefixo
-  // "." cobre o host e qualquer subdomínio). Em produção a app é servida por
-  // Nginx (sem esta checagem), então isto só afeta o teste local tunelado.
+  // Hosts aceitos pelos servidores locais (dev e preview), para testes expostos
+  // por túnel. Em produção o app é servido pelo Cloudflare Pages, sem esta checagem.
   server: {
     allowedHosts: ['dev.mombasa.app'],
   },

@@ -5,7 +5,7 @@ import type { DBSchema, IDBPDatabase } from 'idb'
 // Camada IndexedDB do aplicativo. Um único banco ("agroware") com três stores:
 //
 //   1. kv     — estado persistido dos stores Zustand (um registro por store,
-//               JSON serializado). Substitui o localStorage do protótipo, cuja
+//               JSON serializado). Substitui o localStorage, cuja
 //               cota (~5 MB) não comporta a base de uma propriedade real.
 //   2. tiles  — blocos do mapa base (Leaflet) baixados para uso offline (RF36).
 //   3. media  — mídias grandes (fotos de bovino).

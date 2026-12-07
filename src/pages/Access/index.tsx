@@ -13,6 +13,7 @@ import Button from '@/components/ui/Button.tsx'
 import Select from '@/components/ui/Select.tsx'
 import Badge from '@/components/ui/Badge.tsx'
 import Modal from '@/components/ui/Modal.tsx'
+import OnlineOnlyNotice from '@/components/ui/OnlineOnlyNotice.tsx'
 import type { AccessLevel } from '@/types/domain'
 
 const LEVEL_OPTIONS = [
@@ -42,7 +43,6 @@ export default function Access() {
   const invitations      = useFarmStore((s) => s.invitations)
   const currentUserId    = useFarmStore((s) => s.currentUserId)
 
-  const setCurrentUser   = useFarmStore((s) => s.setCurrentUser)
   const inviteUser       = useFarmStore((s) => s.inviteUser)
   const cancelInvitation = useFarmStore((s) => s.cancelInvitation)
   const respondInvitation = useFarmStore((s) => s.respondInvitation)
@@ -91,7 +91,7 @@ export default function Access() {
       active: true,
     })
     setInviteUserId('')
-    toast.success(`Convite enviado a ${invited?.name ?? 'usuário'} (simulado).`)
+    toast.success(`Convite enviado a ${invited?.name ?? 'usuário'}.`)
   }
 
   // ── Transferência de posse (RF11) ──
@@ -137,22 +137,10 @@ export default function Access() {
       </div>
 
       <div className="space-y-4">
-        {/* Switcher de demonstração */}
-        <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5 flex flex-col gap-3">
-          <SectionHeader>Atuar como (demonstração)</SectionHeader>
-          <p className="text-caption text-gray-400">
-            Alterne o usuário corrente para ver o sistema sob cada nível de acesso. Sem envio real de e-mail.
-          </p>
-          <Select
-            value={currentUserId ?? ''}
-            options={users.map((u) => ({
-              value: u.id,
-              label: `${u.name}${u.online ? '' : ' (offline)'}`,
-            }))}
-            onChange={(e) => setCurrentUser(e.target.value)}
-          />
-        </div>
+        {/* Modo local (escopo §6.5): a tela fica visível e as ações, desativadas. */}
+        <OnlineOnlyNotice description="Convites, gestão de acesso e transferência de posse exigem contas online e sincronização." />
 
+        <fieldset disabled className="min-w-0 m-0 p-0 border-0 space-y-4 opacity-70">
         {/* Convites para o usuário corrente (RF09) */}
         <AnimatePresence>
           {pendingForMe.length > 0 && (
@@ -243,11 +231,7 @@ export default function Access() {
                 <div className="flex items-start gap-2 px-3 py-3 rounded-xl bg-warning-bg text-warning-dark text-caption">
                   <ShieldAlert size={15} className="mt-0.5 shrink-0" />
                   <span>
-                    Convidar exige conta online.{' '}
-                    <button className="underline font-medium" onClick={() => navigate('/profile')}>
-                      Converta seu perfil
-                    </button>{' '}
-                    para enviar convites.
+                    Convites exigem conta online, recurso fora do modo local.
                   </span>
                 </div>
               ) : invitableUsers.length === 0 ? (
@@ -322,6 +306,7 @@ export default function Access() {
             </p>
           </div>
         )}
+        </fieldset>
       </div>
 
       {/* Modal de confirmação de transferência */}

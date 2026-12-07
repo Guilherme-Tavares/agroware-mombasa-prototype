@@ -59,6 +59,8 @@ interface FormScreenProps {
   blockedMessage?: string
   children: ReactNode
   submitDisabled?: boolean
+  /** Esconde "voltar" e "cancelar" (ex.: primeiro acesso, sem tela anterior). */
+  hideBack?: boolean
 }
 
 export default function FormScreen({
@@ -72,6 +74,7 @@ export default function FormScreen({
   blockedMessage = ACCESS_DENIED_MESSAGE,
   children,
   submitDisabled = false,
+  hideBack = false,
 }: FormScreenProps) {
   const navigate = useNavigate()
 
@@ -90,7 +93,7 @@ export default function FormScreen({
     >
       {/* Header */}
       <div className="flex items-center gap-3 mb-6">
-        <BackButton onClick={() => navigate(-1)} />
+        {!hideBack && <BackButton onClick={() => navigate(-1)} />}
         <div>
           <h1 className="text-title font-bold text-gray-900">{title}</h1>
           {subtitle && <p className="text-caption text-gray-400">{subtitle}</p>}
@@ -121,9 +124,11 @@ export default function FormScreen({
 
       {/* Footer */}
       <div className="mt-6 flex gap-3 pb-4">
-        <Button type="button" variant="secondary" onClick={() => navigate(-1)} className="shrink-0">
-          Cancelar
-        </Button>
+        {!hideBack && (
+          <Button type="button" variant="secondary" onClick={() => navigate(-1)} className="shrink-0">
+            Cancelar
+          </Button>
+        )}
         <Button type="submit" fullWidth loading={saving} disabled={submitDisabled}>
           {submitLabel}
         </Button>

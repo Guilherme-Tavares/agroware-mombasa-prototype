@@ -1,7 +1,5 @@
-import { Suspense } from 'react'
 import { createBrowserRouter } from 'react-router-dom'
 import AppShell, { ProtectedRoute } from '@/components/layout/AppShell.tsx'
-import RouteFallback from '@/components/layout/RouteFallback.tsx'
 import RouteError from '@/components/RouteError.tsx'
 import Login from '@/pages/Login/index.tsx'
 
@@ -25,24 +23,13 @@ import {
   SaleLotRegister, SaleLotList, SaleLotDetail, SaleRegister, SaleList, SaleDetail,
   HerdAllocation, MapBaseConfig, WeighingHistory, ApplicationHistory, RefillHistory,
   AllocationHistory, MembershipHistory, PassageHistory, TransferHistory, HistoryList,
-  Profile, Settings, Access, FeedTroughDetail, DevComponents, GMD,
+  Profile, Settings, Access, FeedTroughDetail, GMD,
 } from '@/lazyPages.ts'
 
 export const router = createBrowserRouter([
   {
     path: '/login',
     element: <Login />,
-    errorElement: <RouteError />,
-  },
-  // Rota de desenvolvimento — fora do AppShell e sem proteção de auth.
-  // Suspense próprio porque não passa pelo AnimatedOutlet.
-  {
-    path: '/dev/components',
-    element: (
-      <Suspense fallback={<RouteFallback />}>
-        <DevComponents />
-      </Suspense>
-    ),
     errorElement: <RouteError />,
   },
   {

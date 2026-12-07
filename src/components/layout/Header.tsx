@@ -2,7 +2,6 @@ import { useState, useRef, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Menu, Bell, ChevronDown, Check, MapPin } from 'lucide-react'
 import { useFarmStore } from '@/store/useFarmStore'
-import { useAuthStore } from '@/store/useAuthStore'
 import { useUIStore } from '@/store/useUIStore'
 import { useAccess, accessLevelLabel } from '@/hooks/useAccess'
 import { useUnreadCount } from '@/hooks/useNotifications'
@@ -14,7 +13,7 @@ export default function Header() {
   const farms = useFarmStore((s) => s.farms)
   const activePropertyId = useFarmStore((s) => s.activePropertyId)
   const setActiveProperty = useFarmStore((s) => s.setActiveProperty)
-  const producerName = useAuthStore((s) => s.producerName)
+  const userName = useFarmStore((s) => s.user?.name ?? '')
   const toggleSidebar = useUIStore((s) => s.toggleSidebar)
   const { level } = useAccess()
   const unread = useUnreadCount()
@@ -32,7 +31,7 @@ export default function Header() {
     return () => document.removeEventListener('mousedown', onDocClick)
   }, [open])
 
-  const initials = producerName
+  const initials = userName
     .split(' ')
     .slice(0, 2)
     .map((n) => n[0])
@@ -128,7 +127,7 @@ export default function Header() {
         <button
           onClick={() => navigate('/profile')}
           className="flex items-center gap-2 rounded-full pl-1 pr-0.5 py-0.5 hover:bg-gray-100 transition-colors"
-          title={`${producerName} · ${accessLevelLabel(level)}`}
+          title={`${userName} · ${accessLevelLabel(level)}`}
           aria-label="Perfil"
         >
           <span className="hidden sm:block text-caption text-gray-400">{accessLevelLabel(level)}</span>
