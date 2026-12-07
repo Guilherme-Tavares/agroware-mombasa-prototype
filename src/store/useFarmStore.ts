@@ -627,11 +627,18 @@ export const useFarmStore = create<FarmState>()(
             createdAt: now,
             updatedAt: now,
           }
+          // Fecha só o abastecimento mais recente do cocho, com o que restava.
+          // O restante nunca passa do total daquele abastecimento (regra do DDL),
+          // mesmo que o nível tenha sido ajustado para cima no cadastro.
+          const previous = state.feedTroughRefills
+            .filter((r) => r.troughId === trough.id && r.active !== false && r.date <= input.date)
+            .sort((a, b) => b.date.localeCompare(a.date) || (b.createdAt ?? '').localeCompare(a.createdAt ?? ''))[0]
+          const closedRemaining = previous ? Math.min(previousRemainingKg, previous.initialKg) : 0
           return {
             feedTroughRefills: [
               ...state.feedTroughRefills.map((r) =>
-                r.troughId === trough.id && r.remainingKg === r.initialKg && r.active !== false && r.date <= input.date
-                  ? { ...r, remainingKg: previousRemainingKg, depleted: previousRemainingKg === 0, updatedAt: now }
+                r.id === previous?.id
+                  ? { ...r, remainingKg: closedRemaining, depleted: closedRemaining === 0, updatedAt: now }
                   : r,
               ),
               refill,

@@ -430,8 +430,9 @@ export interface FeedTroughRefill extends AuditFields {
   /** esgotado: o cocho chegou a zero antes do próximo abastecimento. */
   depleted: boolean
   /**
-   * kg debitados do estoque (total menos o que restava). Não está no DDL:
-   * guardado para que remover o abastecimento devolva ao estoque o valor exato.
+   * quantidade_adicionada_kg: kg debitados do estoque (total menos o que
+   * restava), para que remover o abastecimento devolva ao estoque o valor exato.
+   * Ausente nos registros migrados da v2.
    */
   addedKg?: number
 }

@@ -66,7 +66,7 @@ export function migrateToV3<S extends FarmStateV3Slice>(state: S): S {
       const next = history[i + 1]
       const rate = r.consumptionRate ?? trough.consumptionRate
       const remainingKg = next
-        ? r.remainingKg ?? estimatedRemainingKg(r.amount, rate, r.date, parseISO(next.date))
+        ? Math.min(r.amount, r.remainingKg ?? estimatedRemainingKg(r.amount, rate, r.date, parseISO(next.date)))
         : r.amount
       refills.push({
         id: crypto.randomUUID(),
