@@ -279,6 +279,7 @@ export default function GMD() {
           <div>
             <p className="text-caption text-gray-400 mb-1.5">Ração (consumo estimado)</p>
             <SegmentedTabs
+              className="flex-wrap"
               value={variant}
               onChange={(v) => setVariant(v as FeedVariant)}
               options={[

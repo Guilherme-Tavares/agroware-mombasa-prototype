@@ -1,3 +1,4 @@
+import { Suspense } from 'react'
 import { createBrowserRouter } from 'react-router-dom'
 import AppShell, { ProtectedRoute } from '@/components/layout/AppShell.tsx'
 import RouteError from '@/components/RouteError.tsx'
@@ -25,12 +26,19 @@ import {
   AllocationHistory, MembershipHistory, PassageHistory, TransferHistory, HistoryList,
   Profile, Settings, Access, FeedTroughDetail, GMD,
   ClientRegister, ClientList, ClientDetail, Finance, CashRegisterList, CashRegisterDetail, CashFlowReport,
+  DatabaseDiagram,
 } from '@/lazyPages.ts'
 
 export const router = createBrowserRouter([
   {
     path: '/login',
     element: <Login />,
+    errorElement: <RouteError />,
+  },
+  // Pública (fora da guarda de conta): diagrama ER do banco, para a banca.
+  {
+    path: '/database',
+    element: <Suspense fallback={null}><DatabaseDiagram /></Suspense>,
     errorElement: <RouteError />,
   },
   {

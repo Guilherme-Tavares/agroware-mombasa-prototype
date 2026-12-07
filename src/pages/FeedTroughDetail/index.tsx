@@ -70,37 +70,41 @@ const MATERIAL_LABEL: Record<string, string> = {
 
 // ─── HP timeline ──────────────────────────────────────────────────────────────
 
+interface HPPoint { key: string; label: string; hp: number; tick: boolean }
+
 // Pontos do gráfico: em cada abastecimento, o nível que restava (gravado
 // pelo abastecimento seguinte) e o nível logo depois; por fim, o nível
 // estimado de hoje.
-function buildHPTimeline(trough: FeedTrough, refills: FeedTroughRefill[]): Array<{ label: string; hp: number }> {
+function buildHPTimeline(trough: FeedTrough, refills: FeedTroughRefill[]): HPPoint[] {
   const sorted = [...refills]
     .sort((a, b) => a.date.localeCompare(b.date))
     .slice(-4)
 
   if (sorted.length === 0) {
-    return [{ label: 'Hoje', hp: Math.round(troughStatus(trough, new Date()).percentage) }]
+    return [{ key: 'hoje', label: 'Hoje', hp: Math.round(troughStatus(trough, new Date()).percentage), tick: true }]
   }
 
-  const points: Array<{ label: string; hp: number }> = []
+  const points: HPPoint[] = []
 
   sorted.forEach((refill, i) => {
-    const refillDate = parseISO(refill.date)
-    const hpAfter    = Math.round(fillPercentage(refill.initialKg, trough.capacity))
+    const label = format(parseISO(refill.date), 'dd/MM', { locale: ptBR })
+    const hpAfter = Math.round(fillPercentage(refill.initialKg, trough.capacity))
 
+    // O nível que restava e o nível depois caem no mesmo dia: a data aparece
+    // uma vez só no eixo, no pico do abastecimento.
     if (i > 0) {
       const hpBefore = Math.round(fillPercentage(sorted[i - 1].remainingKg, trough.capacity))
-      points.push({ label: format(refillDate, 'dd/MM', { locale: ptBR }), hp: hpBefore })
+      points.push({ key: `${refill.id}:antes`, label, hp: hpBefore, tick: false })
     }
-
-    // Peak right after refill
-    points.push({ label: format(refillDate, 'dd/MM', { locale: ptBR }), hp: hpAfter })
+    points.push({ key: `${refill.id}:depois`, label, hp: hpAfter, tick: true })
   })
 
   // Current state
   points.push({
+    key:   'hoje',
     label: 'Hoje',
     hp:    Math.round(troughStatus(trough, new Date()).percentage),
+    tick:  true,
   })
 
   return points
@@ -154,7 +158,8 @@ interface HPHeroProps {
 }
 
 function HPHero({ pct, remainingKg, capacity, consumptionRate, days, exhaustionDate, status }: HPHeroProps) {
-  const exhausted = exhaustionDate !== null && exhaustionDate <= format(new Date(), 'yyyy-MM-dd')
+  const today = format(new Date(), 'yyyy-MM-dd')
+  const exhausted = exhaustionDate !== null && exhaustionDate < today
   const colors = HP_COLORS[status]
 
   const motionPct = useMotionValue(pct)
@@ -274,7 +279,9 @@ function HPHero({ pct, remainingKg, capacity, consumptionRate, days, exhaustionD
           <div className="flex items-center gap-1.5">
             <CalendarClock size={13} className="text-gray-400 shrink-0" />
             <span className="text-body text-gray-700">
-              {exhausted ? 'esgotou em' : 'esgota em'} <strong className="text-gray-900">{formatDate(exhaustionDate)}</strong>
+              {exhaustionDate === today
+                ? <>esgota <strong className="text-gray-900">hoje</strong></>
+                : <>{exhausted ? 'esgotou em' : 'esgota em'} <strong className="text-gray-900">{formatDate(exhaustionDate)}</strong></>}
             </span>
           </div>
         )}
@@ -500,7 +507,11 @@ export default function FeedTroughDetail() {
             </defs>
             <CartesianGrid strokeDasharray="3 3" stroke="#F5F5F5" vertical={false} />
             <XAxis
-              dataKey="label"
+              dataKey="key"
+              tickFormatter={(key: string) => {
+                const p = timeline.find((t) => t.key === key)
+                return p?.tick ? p.label : ''
+              }}
               tick={{ fontSize: 10, fill: '#9E9E9E' }}
               tickLine={false}
               axisLine={false}

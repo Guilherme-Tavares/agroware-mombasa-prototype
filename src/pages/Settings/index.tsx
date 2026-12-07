@@ -1,7 +1,7 @@
 import { useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { motion } from 'framer-motion'
-import { ChevronLeft, Bell, Scale, Sun, Globe, MapPin, Trash2, HardDrive } from 'lucide-react'
+import { ChevronLeft, Bell, Scale, Sun, Globe, MapPin, Trash2, HardDrive, Database, ChevronRight } from 'lucide-react'
 import type { ReactNode } from 'react'
 
 import { useFarmStore } from '@/store/useFarmStore'
@@ -197,6 +197,21 @@ export default function Settings() {
           </Button>
         </div>
       </div>
+
+      {/* Documentação do projeto */}
+      <Link
+        to="/database"
+        className="mt-6 bg-white rounded-2xl border border-gray-100 shadow-sm p-5 flex items-center gap-3 hover:bg-gray-50 transition-colors"
+      >
+        <span className="w-9 h-9 rounded-lg bg-primary-bg text-primary flex items-center justify-center shrink-0">
+          <Database size={16} />
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block text-body font-medium text-gray-900">Diagrama do banco de dados</span>
+          <span className="block text-caption text-gray-400">Modelo entidade-relacionamento completo (v2.6)</span>
+        </span>
+        <ChevronRight size={16} className="text-gray-400 shrink-0" />
+      </Link>
 
       {isDemoEnabled() && <DemoTools />}
 

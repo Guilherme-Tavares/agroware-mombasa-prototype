@@ -69,8 +69,9 @@ export default function Input({
           <label
             htmlFor={inputId}
             className={cn(
-              'pointer-events-none absolute left-4 text-xs font-medium transition-all duration-150',
-              !!icon && iconPosition === 'left' && 'left-10',
+              'pointer-events-none absolute text-xs font-medium transition-all duration-150',
+              // Uma classe só: com left-4 e left-10 juntas, vence a ordem do CSS gerado.
+              !!icon && iconPosition === 'left' ? 'left-10' : 'left-4',
               'top-2.5',
               hasError ? 'text-alert' : 'text-primary',
               // quando input está vazio E não focado: desce para o centro

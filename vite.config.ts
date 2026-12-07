@@ -10,6 +10,11 @@ export default defineConfig({
       // 'prompt': a nova versão espera o usuário confirmar (UpdatePrompt), em vez
       // de trocar a aplicação no meio de um cadastro.
       registerType: 'prompt',
+      workbox: {
+        // Arquivos de public/database (o SVG do diagrama ER) são abertos como
+        // documento, numa aba nova: o service worker não pode trocá-los pelo app.
+        navigateFallbackDenylist: [/^\/database\//],
+      },
       manifest: {
         name: 'Agroware Mombasa',
         short_name: 'Agroware',

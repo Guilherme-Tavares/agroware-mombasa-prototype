@@ -29,7 +29,7 @@ import {
 import { troughStatus } from '@/domain/feedTrough'
 import { averageGMDByHeads } from '@/domain/gmd'
 import { polygonsOverlap, polygonContains } from '@/domain/geometry'
-import { countActiveHeads } from '@/domain/bovine'
+import { countActiveHeads, isBovineActive } from '@/domain/bovine'
 import { polyToGeo, polyToViewbox, pointToGeo, pointToViewbox } from '@/domain/projection'
 import type { Point, GeoPoint } from '@/types/domain'
 
@@ -187,7 +187,8 @@ export default function MapPage() {
   }
 
   // ── KPIs ─────────────────────────────────────────────────────────────────
-  const totalHead = bovines.length
+  // Só os bovinos ativos desta propriedade (sem vendidos, óbitos e removidos), como no painel inicial.
+  const totalHead = bovines.filter((b) => (!b.propertyId || b.propertyId === farm?.id) && isBovineActive(b)).length
   // Passagens só dos rebanhos desta propriedade, média ponderada por cabeças.
   const farmPassages = useMemo(() => {
     const herdIds = new Set(herds.filter((h) => h.farmId === farm?.id).map((h) => h.id))
@@ -607,7 +608,7 @@ export default function MapPage() {
                 Demarcar Propriedade
               </Button>
             </div>
-            <div className="absolute bottom-6 right-3 z-10">
+            <div className="absolute bottom-12 sm:bottom-6 right-3 z-10">
               <MapStyleToggle base={baseLayer} onChange={setBaseLayer} />
             </div>
           </div>
@@ -676,7 +677,7 @@ export default function MapPage() {
 
             {/* Sem demarcação: aviso discreto, o mapa continua usável */}
             {!farmHasPolygon && !inEditMode && (
-              <div className="absolute bottom-20 left-3 right-3 sm:right-auto sm:max-w-sm z-10 flex items-center gap-3 bg-white rounded-xl shadow-floating border border-gray-200 px-3 py-2.5" data-testid="undemarcated-card">
+              <div className="absolute bottom-[6.5rem] sm:bottom-20 left-3 right-3 sm:right-auto sm:max-w-sm z-10 flex items-center gap-3 bg-white rounded-xl shadow-floating border border-gray-200 px-3 py-2.5" data-testid="undemarcated-card">
                 <MapIcon size={18} className="text-primary shrink-0" />
                 <div className="min-w-0 flex-1">
                   <p className="text-caption font-medium text-gray-900">Propriedade não demarcada</p>
@@ -703,14 +704,14 @@ export default function MapPage() {
 
             {/* Layer toggles (bottom-left) */}
             {!inEditMode && farmHasPolygon && (
-              <div className="absolute bottom-6 left-3 z-10">
+              <div className="absolute bottom-12 sm:bottom-6 left-3 z-10">
                 <LayerTogglePanel layers={layers} onToggle={toggleMapLayer} />
               </div>
             )}
 
             {/* Base layer toggle (bottom-right) */}
             {!inEditMode && (
-              <div className="absolute bottom-6 right-3 z-10">
+              <div className="absolute bottom-12 sm:bottom-6 right-3 z-10">
                 <MapStyleToggle base={baseLayer} onChange={setBaseLayer} />
               </div>
             )}

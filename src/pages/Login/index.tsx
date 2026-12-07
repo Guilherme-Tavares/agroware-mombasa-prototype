@@ -1,7 +1,7 @@
 import { useState, useRef } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { motion } from 'framer-motion'
-import { Wifi, WifiOff, ChevronRight, UserRound } from 'lucide-react'
+import { Wifi, WifiOff, ChevronRight, UserRound, Database } from 'lucide-react'
 
 import { useAuthStore } from '@/store/useAuthStore'
 import { useFarmStore } from '@/store/useFarmStore'
@@ -158,6 +158,10 @@ export default function Login() {
               </Button>
             </div>
           )}
+
+          <Link to="/database" className="mt-6 flex items-center justify-center gap-1.5 text-caption text-gray-500 hover:text-primary">
+            <Database size={13} /> Diagrama entidade-relacionamento do banco de dados
+          </Link>
         </motion.div>
       </div>
     </div>

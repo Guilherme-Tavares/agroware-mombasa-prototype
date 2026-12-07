@@ -30,6 +30,15 @@ const LABELS: [DemoOpKind, string][] = [
   ['feedStock', 'Entradas de estoque de alimento'],
   ['trough', 'Cochos'],
   ['refill', 'Abastecimentos'],
+  ['death', 'Óbitos'],
+  ['client', 'Clientes'],
+  ['sale', 'Vendas (com o rascunho de hoje)'],
+  ['saleSettlement', 'Recebimentos de venda a prazo'],
+  ['expenseCategory', 'Categorias de despesa'],
+  ['expense', 'Despesas'],
+  ['manualEntry', 'Lançamentos manuais (aportes e a pagar)'],
+  ['cashOpen', 'Caixas mensais'],
+  ['cashClose', 'Fechamentos de caixa'],
 ]
 
 const number = (n: number) => n.toLocaleString('pt-BR')
@@ -175,7 +184,16 @@ export default function DemoTools() {
                   <p className="text-caption text-gray-500">
                     Rebanhos novos: {plan.herdNames.join(', ')}.
                     {plan.pastureCount > 0 && ` Pastos usados: ${plan.pastureCount} (${number(plan.pastureAreaHa)} ha).`}
+                    {` Ao fim, ${number(plan.activeBovinesAfter)} bovinos ativos (vendidos e mortos saem do rebanho).`}
                   </p>
+                )}
+                {result && result.issues.length > 0 && (
+                  <div role="alert" className="text-caption text-alert-dark bg-alert-bg rounded-lg p-2">
+                    <p className="font-medium">{number(result.issues.length)} operação(ões) recusada(s) pelas regras do sistema:</p>
+                    <ul className="list-disc pl-4 mt-1">
+                      {result.issues.slice(0, 5).map((i) => <li key={i}>{i}</li>)}
+                    </ul>
+                  </div>
                 )}
                 {plan.warnings.map((w) => (
                   <p key={w} className="text-caption text-amber-700 bg-amber-50 rounded-lg p-2 flex gap-2">

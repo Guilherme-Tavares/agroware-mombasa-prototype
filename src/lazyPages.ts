@@ -6,6 +6,7 @@ import { lazy } from 'react'
 // `router` sem violar a regra react-refresh/only-export-components.
 
 export const Dashboard = lazy(() => import('@/pages/Dashboard/index.tsx'))
+export const DatabaseDiagram = lazy(() => import('@/pages/Database/index.tsx'))
 export const MapPage = lazy(() => import('@/pages/Map/index.tsx'))
 export const Demarcation = lazy(() => import('@/pages/Demarcation/index.tsx'))
 export const BovineRegister = lazy(() => import('@/pages/BovineRegister/index.tsx'))

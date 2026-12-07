@@ -307,6 +307,7 @@ export default function SaleRegister() {
         {step === 1 && (
           <>
             <SegmentedTabs
+              className="flex-wrap"
               value={form.source}
               onChange={(v) => chooseSource(v as Source)}
               options={[{ value: 'herd', label: 'Por rebanho' }, { value: 'lot', label: 'Por lote comercial' }, { value: 'individual', label: 'Individual' }]}
@@ -522,10 +523,17 @@ function BovinePicker({ candidates, selected, onToggle, withdrawalOf }: {
   onToggle: (id: string) => void
   withdrawalOf: (id: string) => string | undefined
 }) {
+  // Os que já estavam marcados ao abrir a etapa (um rascunho, por exemplo) vêm
+  // primeiro; a ordem não muda a cada clique, para a lista não pular.
+  const [pinned] = useState(() => new Set(selected))
+  const ordered = useMemo(
+    () => [...candidates.filter((b) => pinned.has(b.id)), ...candidates.filter((b) => !pinned.has(b.id))],
+    [candidates, pinned],
+  )
   if (candidates.length === 0) return null
   return (
     <div className="flex flex-col max-h-80 overflow-y-auto -mx-1 px-1">
-      {candidates.map((b) => {
+      {ordered.map((b) => {
         const until = withdrawalOf(b.id)
         const checked = selected.includes(b.id)
         return (

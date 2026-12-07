@@ -1,7 +1,11 @@
-import { addDays, differenceInCalendarDays, format, parseISO, subMonths } from 'date-fns'
+import { addDays, addMonths, differenceInCalendarDays, endOfMonth, format, parseISO, startOfMonth, subMonths } from 'date-fns'
 import type {
   Allocation,
   Bovine,
+  CashRegister,
+  Client,
+  Expense,
+  ExpenseCategory,
   Division,
   Feed,
   FeedStock,
@@ -14,6 +18,7 @@ import type {
   MedicationApplication,
   MedicationStock,
   Membership,
+  PaymentMethod,
   SanitaryEvent,
   Season,
   SeasonPassage,
@@ -21,7 +26,9 @@ import type {
   Weighing,
 } from '@/types/domain'
 import type { DemoRun } from '@/types/demo'
-import type { RefillInput } from '@/store/useFarmStore'
+import type { RefillInput, SaleDraftInput } from '@/store/useFarmStore'
+import type { ManualEntryInput } from '@/domain/finance'
+import { computeSaleTotals } from '@/domain/sale'
 import { isBovineActive } from '@/domain/bovine'
 import { passageGMD } from '@/domain/gmd'
 import { interiorPoint, pointInPolygon } from '@/domain/geometry'
@@ -56,6 +63,9 @@ export interface DemoSnapshot {
   feedStocks: FeedStock[]
   feedTroughs: FeedTrough[]
   demoRuns: DemoRun[]
+  cashRegisters: CashRegister[]
+  clients: Client[]
+  expenseCategories: ExpenseCategory[]
 }
 
 export type DemoOp =
@@ -64,7 +74,7 @@ export type DemoOp =
   | { kind: 'medication'; date: string; medication: Medication }
   | { kind: 'feed'; date: string; feed: Feed }
   | { kind: 'trough'; date: string; trough: FeedTrough }
-  | { kind: 'bovine'; date: string; bovine: Bovine }
+  | { kind: 'bovine'; date: string; bovine: Bovine; settleAcquisition?: boolean }
   | { kind: 'membership'; date: string; bovineId: string; herdId: string; entryWeightKg?: number }
   | { kind: 'medicationStock'; date: string; entry: MedicationStock }
   | { kind: 'feedStock'; date: string; entry: FeedStock }
@@ -74,21 +84,37 @@ export type DemoOp =
   | { kind: 'refill'; date: string; input: RefillInput }
   | { kind: 'passage'; date: string; passage: SeasonPassage }
   | { kind: 'sanitaryEvent'; date: string; event: SanitaryEvent }
+  // Etapa 7b: financeiro, venda e óbito.
+  | { kind: 'client'; date: string; client: Client }
+  | { kind: 'expenseCategory'; date: string; category: ExpenseCategory }
+  /** Sem saldo informado, abre com o sugerido (conferido do último fechado), como na tela. */
+  | { kind: 'cashOpen'; date: string; openingBalance?: number }
+  /** Fecha o caixa aberto com conferido = calculado + diferença. */
+  | { kind: 'cashClose'; date: string; difference: number }
+  | { kind: 'expense'; date: string; expense: Expense; settle: boolean }
+  | { kind: 'manualEntry'; date: string; input: ManualEntryInput; settle: boolean }
+  | { kind: 'sale'; date: string; key: string; input: SaleDraftInput; confirm: boolean; settle: boolean }
+  | { kind: 'saleSettlement'; date: string; saleKey: string; paymentMethod?: PaymentMethod }
+  | { kind: 'death'; date: string; bovineId: string; cause: string }
 
 export type DemoOpKind = DemoOp['kind']
 
 export const DEMO_OP_KINDS: DemoOpKind[] = [
   'season', 'herd', 'bovine', 'membership', 'weighing', 'allocation', 'passage',
   'medication', 'medicationStock', 'application', 'sanitaryEvent', 'feed', 'feedStock', 'trough', 'refill',
+  'client', 'expenseCategory', 'cashOpen', 'cashClose', 'expense', 'manualEntry', 'sale', 'saleSettlement', 'death',
 ]
 
 /** Ordem de aplicação no mesmo dia: cadastros, depois entradas de estoque, depois movimentos. */
 const PRIORITY: Record<DemoOpKind, number> = {
-  season: 0, herd: 0, medication: 0, feed: 0, trough: 0,
+  cashOpen: -1,
+  season: 0, herd: 0, medication: 0, feed: 0, trough: 0, client: 0, expenseCategory: 0,
   bovine: 1,
+  manualEntry: 0.5,
   membership: 2, medicationStock: 2, feedStock: 2,
-  weighing: 3, allocation: 3, application: 3, refill: 3,
+  weighing: 3, allocation: 3, application: 3, refill: 3, expense: 3, sale: 3, saleSettlement: 3, death: 3,
   passage: 4, sanitaryEvent: 4,
+  cashClose: 9,
 }
 
 export interface DemoPlan {
@@ -105,6 +131,8 @@ export interface DemoPlan {
   herdNames: string[]
   pastureCount: number
   pastureAreaHa: number
+  /** Bovinos ativos ao fim (criados − vendidos − óbitos), contando os já cadastrados. */
+  activeBovinesAfter: number
 }
 
 export interface PlanOptions {
@@ -137,6 +165,9 @@ interface PlannedBovine {
   id: string
   entryWeight: number
   factor: number
+  acquisitionValue?: number
+  /** Dia (desde a formação do rebanho) em que saiu por venda ou óbito; dali em diante não há registros dele. */
+  exitDay?: number
 }
 
 interface PlannedHerd {
@@ -169,7 +200,7 @@ export function planDemo(
   const emptyPlan = (blocked?: string): DemoPlan => ({
     propertyId: pid, seed: config.seed, referenceDate: todayStr, blocked, ops: [],
     counts: countOps([]), warnings, window: { from: todayStr, to: todayStr },
-    herdNames: [], pastureCount: 0, pastureAreaHa: 0,
+    herdNames: [], pastureCount: 0, pastureAreaHa: 0, activeBovinesAfter: 0,
   })
 
   const previous = snapshot.demoRuns.find((r) => r.propertyId === pid)
@@ -216,6 +247,13 @@ export function planDemo(
     newBovineCount = 0
   }
   newHerdCount = Math.min(newHerdCount, Math.max(newBovineCount > 0 ? 1 : 0, Math.floor(newBovineCount / config.minHeadsPerHerd)))
+
+  // Financeiro (7b): os caixas do histórico são abertos mês a mês, então a
+  // rotina não gera financeiro numa propriedade que já tem caixa.
+  const financeBlocked = snapshot.cashRegisters.some((r) => r.propertyId === pid && r.active !== false)
+  if (financeBlocked) {
+    warnings.push('A propriedade já tem caixa registrado: vendas, caixas, despesas e lançamentos de demonstração não serão gerados.')
+  }
 
   // ── Temporadas (águas: out. a abr.; seca: mai. a set.) ──
   // Candidatas dos últimos anos, menos as que coincidem com temporadas já cadastradas.
@@ -299,6 +337,25 @@ export function planDemo(
   const sizes = weights.map((w) => Math.floor((w / weightSum) * newBovineCount))
   for (let i = 0; sizes.reduce((a, b) => a + b, 0) < newBovineCount; i++) sizes[i % sizes.length]++
 
+  // Vendidos e mortos saem antes de hoje: os rebanhos recebem essas cabeças a
+  // mais, para a propriedade terminar com a meta de bovinos ativos.
+  const engordaIndexes = purposes.flatMap((p, i) => (p === 'engorda' ? [i] : []))
+  const recriaIndexes = purposes.flatMap((p, i) => (p === 'recria' ? [i] : []))
+  // As vendas somam no máximo 30% das cabeças novas, para não pesar em pasto pequeno.
+  const drawnSales = !financeBlocked && engordaIndexes.length > 0 ? rng.int(...config.sales.count) : 0
+  const saleHeads = Array.from({ length: drawnSales }, () => rng.int(...config.sales.headsPerSale))
+  const saleBudget = Math.floor(newBovineCount * 0.3)
+  while (saleHeads.length > 0 && saleHeads.reduce((a, b) => a + b, 0) > saleBudget) {
+    const i = saleHeads.indexOf(Math.max(...saleHeads))
+    if (saleHeads[i] > 3) saleHeads[i]--
+    else saleHeads.pop()
+  }
+  const saleCount = saleHeads.length
+  saleHeads.forEach((heads, k) => { for (let j = 0; j < heads; j++) sizes[engordaIndexes[(k + j) % engordaIndexes.length]]++ })
+  const deathPool = recriaIndexes.length > 0 ? recriaIndexes : engordaIndexes
+  const deathCount = deathPool.length > 0 ? config.deaths.count : 0
+  for (let k = 0; k < deathCount; k++) sizes[deathPool[k % deathPool.length]]++
+
   const planned: PlannedHerd[] = []
   for (let i = 0; i < newHerdCount; i++) {
     const purpose = purposes[i]
@@ -352,22 +409,77 @@ export function planDemo(
         entryDate: formedAt, entryWeightKg: entryWeight, acquisitionValue,
         status: 'ativo', ...audit,
       }
-      push({ kind: 'bovine', date: formedAt, bovine })
+      push({ kind: 'bovine', date: formedAt, bovine, settleAcquisition: !financeBlocked && acquisitionValue != null })
       push({ kind: 'membership', date: formedAt, bovineId: bovine.id, herdId: herd.id, entryWeightKg: entryWeight })
       push({
         kind: 'weighing', date: formedAt,
         weighing: { id: newId(), bovineId: bovine.id, date: formedAt, weightKg: entryWeight, method: 'balanca', notes: 'Pesagem de entrada', ...audit },
       })
-      bovines.push({ id: bovine.id, entryWeight, factor })
+      bovines.push({ id: bovine.id, entryWeight, factor, acquisitionValue })
     }
     planned.push({ herd, start, cumulative, bovines })
   }
 
   const weightAt = (h: PlannedHerd, b: PlannedBovine, dayIndex: number) =>
     b.entryWeight + b.factor * h.cumulative[clamp(dayIndex, 0, h.cumulative.length - 1)]
-  const herdAverage = (h: PlannedHerd, dayIndex: number) =>
-    h.bovines.reduce((sum, b) => sum + weightAt(h, b, dayIndex), 0) / Math.max(1, h.bovines.length)
+  /** Ainda na propriedade no dia (vendido ou morto sai no próprio dia da baixa). */
+  const present = (b: PlannedBovine, dayIndex: number) => b.exitDay === undefined || dayIndex < b.exitDay
+  const presentOn = (h: PlannedHerd, dayIndex: number) => h.bovines.filter((b) => present(b, dayIndex))
+  const averageOf = (h: PlannedHerd, group: PlannedBovine[], dayIndex: number) =>
+    group.reduce((sum, b) => sum + weightAt(h, b, dayIndex), 0) / Math.max(1, group.length)
+  const herdAverage = (h: PlannedHerd, dayIndex: number) => averageOf(h, presentOn(h, dayIndex), dayIndex)
   const indexOf = (h: PlannedHerd, date: Date) => differenceInCalendarDays(date, h.start)
+
+  // ── Saídas (7b): vendas de engorda no peso de abate e óbitos ──
+  // Decididas antes de pesagens, passagens, lotações e aplicações, que deixam
+  // de existir para o bovino a partir do dia da baixa.
+  interface PlannedSale { key: string; date: Date; items: { bovineId: string; weightKg: number }[]; herdBovines: PlannedBovine[] }
+  const plannedSales: PlannedSale[] = []
+  const engordaHerds = planned.filter((h) => h.herd.purpose === 'engorda')
+  if (saleCount > 0) {
+    const [nearest, farthest] = config.sales.daysBack
+    for (let k = 0; k < saleCount; k++) {
+      const t = saleCount === 1 ? 1 : k / (saleCount - 1)
+      const back = clamp(Math.round(farthest - t * (farthest - nearest)) + rng.int(-6, 6), nearest, farthest)
+      const date = addDays(base, -back)
+      const [minW, maxW] = config.sales.weightKg
+      const candidates = engordaHerds.flatMap((h) => {
+        const day = indexOf(h, date)
+        if (day < 60) return []
+        return presentOn(h, day)
+          .map((b) => ({ h, b, w: weightAt(h, b, day) }))
+          .filter((c) => c.w >= minW && c.w <= maxW)
+      }).sort((a, b) => b.w - a.w)
+      const chosen = candidates.slice(0, saleHeads[k])
+      if (chosen.length < 3) {
+        warnings.push(`Venda de ${format(date, 'dd/MM/yyyy')} não gerada: poucos bovinos de engorda entre ${minW} e ${maxW} kg.`)
+        continue
+      }
+      for (const c of chosen) c.b.exitDay = indexOf(c.h, date)
+      plannedSales.push({
+        key: `sale-${k}`, date,
+        items: chosen.map((c) => ({ bovineId: c.b.id, weightKg: Math.round(c.w) })),
+        herdBovines: chosen.map((c) => c.b),
+      })
+    }
+  }
+
+  const plannedDeaths: { date: Date; bovineId: string; cause: string }[] = []
+  {
+    const pool = planned.filter((h) => (recriaIndexes.length > 0 ? h.herd.purpose === 'recria' : h.herd.purpose === 'engorda'))
+    for (let k = 0; k < deathCount && pool.length > 0; k++) {
+      const h = pool[k % pool.length]
+      const lifetime = h.cumulative.length - 1
+      if (lifetime < 60) continue
+      // Uma morte no meio da vida do rebanho, outra mais recente.
+      const day = clamp(Math.round(lifetime * (k % 2 === 0 ? 0.45 : 0.85)) + rng.int(-10, 10), 30, lifetime - 10)
+      const alive = h.bovines.filter((b) => present(b, day))
+      if (alive.length === 0) continue
+      const b = rng.pick(alive)
+      b.exitDay = day
+      plannedDeaths.push({ date: addDays(h.start, day), bovineId: b.id, cause: config.deaths.causes[k % config.deaths.causes.length] })
+    }
+  }
 
   // ── Pesagens: o rebanho todo no mesmo dia, a cada 30 a 60 dias ──
   for (const h of planned) {
@@ -382,7 +494,7 @@ export function planDemo(
     for (const d of sessions) {
       const date = iso(addDays(h.start, d))
       const scale = rng.chance(config.scaleShare)
-      for (const b of h.bovines) {
+      for (const b of presentOn(h, d)) {
         const real = weightAt(h, b, d)
         const weightKg = scale
           ? Math.round(real * (1 + rng.normal(0, 0.005)))
@@ -403,13 +515,16 @@ export function planDemo(
       const end = parseISO(s.endDate)
       const days = differenceInCalendarDays(end, start)
       if (days < config.minPassageDays) continue
-      const initialWeight = round1(herdAverage(h, indexOf(h, start)))
-      const finalWeight = round1(herdAverage(h, indexOf(h, end)))
+      // O mesmo grupo no começo e no fim: quem ficou até o fim da temporada.
+      const group = presentOn(h, indexOf(h, end))
+      if (group.length === 0) continue
+      const initialWeight = round1(averageOf(h, group, indexOf(h, start)))
+      const finalWeight = round1(averageOf(h, group, indexOf(h, end)))
       const gmd = passageGMD(initialWeight, finalWeight, days)
       if (gmd === null) continue
       push({
         kind: 'passage', date: s.endDate,
-        passage: { id: newId(), herdId: h.herd.id, seasonId: s.id, initialWeight, finalWeight, headCount: h.bovines.length, days, gmd, ...audit },
+        passage: { id: newId(), herdId: h.herd.id, seasonId: s.id, initialWeight, finalWeight, headCount: group.length, days, gmd, ...audit },
       })
     }
   }
@@ -422,7 +537,7 @@ export function planDemo(
     }
     moves.sort((a, b) => a.date.getTime() - b.date.getTime())
     const current = new Map<string, string>()
-    const ua = (h: PlannedHerd, date: Date) => (h.bovines.length * herdAverage(h, indexOf(h, date))) / UA_WEIGHT_KG
+    const ua = (h: PlannedHerd, date: Date) => (presentOn(h, indexOf(h, date)).length * herdAverage(h, indexOf(h, date))) / UA_WEIGHT_KG
     for (const { date, herd: h } of moves) {
       const here = current.get(h.herd.id)
       const options = pastures.filter((d) => d.id !== here)
@@ -438,7 +553,7 @@ export function planDemo(
       const startDate = iso(date)
       push({
         kind: 'allocation', date: startDate,
-        allocation: { id: newId(), herdId: h.herd.id, divisionId: target.id, startDate, headCount: h.bovines.length, ...audit },
+        allocation: { id: newId(), herdId: h.herd.id, divisionId: target.id, startDate, headCount: presentOn(h, indexOf(h, date)).length, ...audit },
       })
     }
 
@@ -493,6 +608,7 @@ export function planDemo(
     const spec = medicationSpec.get(key)
     const medicationId = medicationIds.get(key)
     if (!spec || !medicationId) return
+    if (!present(b, indexOf(h, date))) return
     const dateStr = iso(date)
     const dose = doseFor(spec, weightAt(h, b, indexOf(h, date)))
     push({
@@ -526,9 +642,14 @@ export function planDemo(
     apply(treatment.medication, h, rng.pick(h.bovines), addDays(h.start, rng.int(2, lifetime - 40)), rng.pick(treatment.reasons))
   }
   const fattening = withBovines.filter((h) => h.herd.purpose === 'engorda')
+  const recentlyTreated: string[] = []
   for (let i = 0; i < treatment.recent && fattening.length > 0; i++) {
     const h = rng.pick(fattening)
-    apply(treatment.medication, h, rng.pick(h.bovines), addDays(base, -rng.int(5, 20)), rng.pick(treatment.reasons))
+    const alive = presentOn(h, indexOf(h, base))
+    if (alive.length === 0) continue
+    const b = rng.pick(alive)
+    apply(treatment.medication, h, b, addDays(base, -rng.int(5, 20)), rng.pick(treatment.reasons))
+    recentlyTreated.push(b.id)
   }
 
   // Compras de medicamento: uma antes de cada lote de uso (usos a até 60 dias do primeiro).
@@ -671,6 +792,176 @@ export function planDemo(
     })
   }
 
+  // ── Vendas, óbitos e financeiro (Etapa 7b) ──
+  for (const d of plannedDeaths) {
+    push({ kind: 'death', date: iso(d.date), bovineId: d.bovineId, cause: d.cause })
+  }
+
+  if (!financeBlocked) {
+    const fin = config.finance
+    const money = (v: number) => Math.round(v * 100) / 100
+
+    // Catálogos: reaproveita pelo nome o que já existe.
+    const categoryIds = new Map<string, string>()
+    for (const spec of fin.categories) {
+      const existing = snapshot.expenseCategories.find(
+        (c) => c.propertyId === pid && c.active !== false && c.name.toLowerCase() === spec.name.toLowerCase(),
+      )
+      if (existing) { categoryIds.set(spec.key, existing.id); continue }
+      const category: ExpenseCategory = { id: newId(), propertyId: pid, name: spec.name, group: spec.group, ...audit }
+      categoryIds.set(spec.key, category.id)
+      push({ kind: 'expenseCategory', date: '0000-00-00', category })
+    }
+    const clientIds = new Map<string, string>()
+    for (const spec of fin.clients) {
+      const existing = snapshot.clients.find(
+        (c) => c.propertyId === pid && c.active !== false && c.name.toLowerCase() === spec.name.toLowerCase(),
+      )
+      if (existing) { clientIds.set(spec.key, existing.id); continue }
+      const client: Client = { id: newId(), propertyId: pid, name: spec.name, personType: spec.personType, ...audit }
+      clientIds.set(spec.key, client.id)
+      push({ kind: 'client', date: '0000-00-00', client })
+    }
+
+    // Movimento liquidado por mês (AAAA-MM), para o planejamento dos aportes.
+    const flow = new Map<string, { in: number; out: number }>()
+    const move = (date: string, amount: number, type: 'in' | 'out') => {
+      const m = date.slice(0, 7)
+      const f = flow.get(m) ?? { in: 0, out: 0 }
+      f[type] += amount
+      flow.set(m, f)
+    }
+
+    const addExpense = (date: string, category: string, description: string, amount: number, settle = true) => {
+      const expense: Expense = {
+        id: newId(), propertyId: pid, categoryId: categoryIds.get(category)!, description: description.slice(0, 150),
+        amount: money(amount), date, ...audit,
+      }
+      push({ kind: 'expense', date, expense, settle })
+      if (settle) move(date, expense.amount, 'out')
+    }
+
+    // Compras dos insumos que a rotina já deu entrada no estoque.
+    for (const op of ops) {
+      if (op.kind === 'medicationStock') {
+        const key = [...medicationIds].find(([, id]) => id === op.entry.medicationId)?.[0]
+        const spec = key ? medicationSpec.get(key) : undefined
+        const price = key ? fin.medicationPricePerMl[key] : undefined
+        if (spec && price) addExpense(op.date, fin.medicationCategory, `Compra de ${spec.commercialName} (${number(op.entry.quantity)} ml)`, op.entry.quantity * price)
+      } else if (op.kind === 'feedStock') {
+        const key = [...feedIds].find(([, id]) => id === op.entry.feedId)?.[0]
+        const spec = key ? feedSpec.get(key) : undefined
+        const price = key ? fin.feedPricePerKg[key] : undefined
+        if (spec && price) addExpense(op.date, fin.feedCategory, `Compra de ${spec.name} (${number(op.entry.quantity)} kg)`, op.entry.quantity * price)
+      } else if (op.kind === 'bovine' && op.settleAcquisition && op.bovine.acquisitionValue) {
+        move(op.date, op.bovine.acquisitionValue, 'out')
+      }
+    }
+
+    // Meses do histórico: do primeiro registro até o mês corrente.
+    const firstDate = ops.filter((o) => o.date !== '0000-00-00').reduce((min, o) => (o.date < min ? o.date : min), todayStr)
+    const months: Date[] = []
+    for (let m = startOfMonth(parseISO(firstDate)); m <= base; m = addMonths(m, 1)) months.push(m)
+
+    // Despesas recorrentes.
+    months.forEach((m, index) => {
+      for (const r of fin.recurring) {
+        if (r.month && m.getMonth() + 1 !== r.month) continue
+        if (r.everyMonths && index % r.everyMonths !== 1 % r.everyMonths) continue
+        const day = Math.min(r.day, endOfMonth(m).getDate())
+        const date = iso(new Date(m.getFullYear(), m.getMonth(), day))
+        if (date > todayStr || date < firstDate) continue
+        addExpense(date, r.category, `${r.description} · ${format(m, 'MM/yyyy')}`, rng.float(...r.amount))
+      }
+    })
+
+    // Vendas confirmadas. Da mais recente para a mais antiga: a prazo a receber,
+    // a prazo vencida (o vencido da demonstração), a prazo recebida, e à vista.
+    const sc = config.sales
+    const newestFirst = [...plannedSales].sort((a, b) => b.date.getTime() - a.date.getTime())
+    newestFirst.forEach((sale, rank) => {
+      const date = iso(sale.date)
+      const toOther = rank === 1 && sc.otherClients.length > 0
+      const clientId = clientIds.get(toOther ? rng.pick(sc.otherClients) : rng.pick(sc.slaughterhouseClients))!
+      const pricePerArroba = roundTo(rng.float(...sc.pricePerArroba), 0.5)
+      const term = rank <= 2
+      const dueDate = term ? iso(addDays(sale.date, rng.int(...sc.termDays))) : undefined
+      const paymentMethod: PaymentMethod = term ? 'boleto' : rng.pick(sc.paymentMethods.filter((m) => m !== 'boleto'))
+      const total = computeSaleTotals(sale.items, pricePerArroba).totalValue
+      push({
+        kind: 'sale', date, key: sale.key, confirm: true, settle: !term,
+        input: {
+          clientId, date, pricePerArroba, items: sale.items, paymentMethod, dueDate,
+          gtaNumber: String(rng.int(100000, 999999)),
+          notes: `Venda de ${sale.items.length} bovinos de engorda (demonstração)`,
+        },
+      })
+      if (!term) move(date, total, 'in')
+      // A recebida liquida no vencimento; a vencida e a do prazo em curso ficam pendentes.
+      if (rank === 2 && dueDate && dueDate <= todayStr) {
+        push({ kind: 'saleSettlement', date: dueDate, saleKey: sale.key, paymentMethod: 'boleto' })
+        move(dueDate, total, 'in')
+      }
+    })
+
+    // Rascunho de hoje: os mais pesados da engorda, com um animal em carência
+    // (se houver) para o alerta aparecer.
+    {
+      const today = engordaHerds.flatMap((h) => presentOn(h, indexOf(h, base)).map((b) => ({ h, b, w: weightAt(h, b, indexOf(h, base)) })))
+      const inWithdrawal = today.filter((c) => recentlyTreated.includes(c.b.id))
+      const heaviest = today.filter((c) => !recentlyTreated.includes(c.b.id)).sort((a, b) => b.w - a.w)
+      const heads = rng.int(...sc.draftHeads)
+      const chosen = [...inWithdrawal.slice(0, 1), ...heaviest].slice(0, heads)
+      if (chosen.length > 0) {
+        push({
+          kind: 'sale', date: todayStr, key: 'draft', confirm: false, settle: false,
+          input: {
+            clientId: clientIds.get(sc.slaughterhouseClients[0])!, date: todayStr,
+            pricePerArroba: roundTo(rng.float(...sc.pricePerArroba), 0.5),
+            items: chosen.map((c) => ({ bovineId: c.b.id, weightKg: roundTo(c.w, 5) })),
+            paymentMethod: 'pix',
+            notes: 'Rascunho: conferir pesos na balança antes de confirmar',
+          },
+        })
+      }
+    }
+
+    // Lançamento manual pendente, a vencer.
+    push({
+      kind: 'manualEntry', date: todayStr, settle: false,
+      input: {
+        type: 'saida', description: fin.pendingManual.description, amount: money(rng.float(...fin.pendingManual.amount)),
+        accrualDate: todayStr, dueDate: iso(addDays(base, rng.int(...fin.pendingManual.dueInDays))), paymentMethod: 'pix',
+      },
+    })
+
+    // Caixas mensais: abre no dia 1 (o primeiro com o saldo inicial), fecha no
+    // último dia com o conferido; o do mês corrente fica aberto. Antes de cada
+    // mês, um aporte do proprietário se as saídas previstas passarem do saldo.
+    const diffMonths = new Map<number, number>()
+    fin.closingDifferences.forEach((d, i) => diffMonths.set(months.length - 2 - i * 3, d))
+    let balance = fin.initialCashBalance
+    months.forEach((m, index) => {
+      const open = iso(index === 0 ? parseISO(firstDate) : m)
+      push(index === 0 ? { kind: 'cashOpen', date: open, openingBalance: fin.initialCashBalance } : { kind: 'cashOpen', date: open })
+      const f = flow.get(format(m, 'yyyy-MM')) ?? { in: 0, out: 0 }
+      if (balance - f.out < fin.minCashBalance) {
+        const amount = ceilTo(fin.minCashBalance + f.out - balance, fin.contributionStep)
+        push({
+          kind: 'manualEntry', date: open, settle: true,
+          input: { type: 'entrada', description: 'Aporte de capital do proprietário', amount, accrualDate: open, paymentMethod: 'transferencia' },
+        })
+        balance += amount
+      }
+      balance += f.in - f.out
+      if (index < months.length - 1) {
+        const difference = diffMonths.get(index) ?? 0
+        push({ kind: 'cashClose', date: iso(endOfMonth(m)), difference })
+        balance += difference
+      }
+    })
+  }
+
   // ── Ordenação: por data, prioridade do tipo e ordem de criação ──
   const ordered = ops
     .map((op, seq) => ({ op, seq }))
@@ -689,8 +980,11 @@ export function planDemo(
     herdNames: planned.map((h) => h.herd.name),
     pastureCount: pastures.length,
     pastureAreaHa: round1(pastureAreaHa),
+    activeBovinesAfter: activeBovines.length + planned.reduce((sum, h) => sum + h.bovines.filter((b) => b.exitDay === undefined).length, 0),
   }
 }
+
+const number = (n: number) => n.toLocaleString('pt-BR')
 
 function countOps(ops: DemoOp[]): Record<DemoOpKind, number> {
   const counts = Object.fromEntries(DEMO_OP_KINDS.map((k) => [k, 0])) as Record<DemoOpKind, number>

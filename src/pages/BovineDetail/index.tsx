@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { CircleSmall, Pencil, Trash2, RotateCcw, Scale, Link2, Syringe, Truck, Receipt } from 'lucide-react'
+import { CircleSmall, Pencil, Trash2, RotateCcw, Scale, Link2, Syringe, Truck, Receipt, HeartOff, Undo2 } from 'lucide-react'
 
 import { useFarmStore } from '@/store/useFarmStore'
 import {
@@ -25,6 +25,7 @@ import TransferRecordModal from '@/components/records/TransferRecord.tsx'
 import Button from '@/components/ui/Button.tsx'
 import Badge from '@/components/ui/Badge.tsx'
 import Modal from '@/components/ui/Modal.tsx'
+import Input from '@/components/ui/Input.tsx'
 
 type OpenRecord = { kind: 'weighing' | 'membership' | 'application' | 'transfer'; id: string } | null
 
@@ -47,8 +48,15 @@ export default function BovineDetail() {
   const sales        = useFarmStore((s) => s.sales)
   const saleItems    = useFarmStore((s) => s.saleItems)
   const updateBovine = useFarmStore((s) => s.updateBovine)
+  const registerDeath = useFarmStore((s) => s.registerDeath)
+  const undoDeath    = useFarmStore((s) => s.undoDeath)
 
   const [confirmRemove, setConfirmRemove] = useState(false)
+  const [deathOpen, setDeathOpen] = useState(false)
+  const [deathDate, setDeathDate] = useState(todayISO())
+  const [deathCause, setDeathCause] = useState('')
+  const [deathErrors, setDeathErrors] = useState<string[]>([])
+  const [confirmUndoDeath, setConfirmUndoDeath] = useState(false)
   const [open, setOpen] = useState<OpenRecord>(null)
 
   const history = useMemo(
@@ -101,6 +109,18 @@ export default function BovineDetail() {
     setConfirmRemove(false)
     toast.success('Bovino removido (exclusão lógica). O histórico foi preservado.')
   }
+  function handleRegisterDeath() {
+    const errors = registerDeath(bovine!.id, { date: deathDate, cause: deathCause })
+    if (errors.length) { setDeathErrors(errors); return }
+    setDeathOpen(false)
+    toast.success('Óbito registrado. O bovino saiu do rebanho.')
+  }
+  function handleUndoDeath() {
+    const errors = undoDeath(bovine!.id)
+    setConfirmUndoDeath(false)
+    if (errors.length) { toast.error(errors[0]); return }
+    toast.success('Óbito desfeito. Inclua o bovino num rebanho, se for o caso.')
+  }
   function handleRestore() {
     updateBovine(bovine!.id, { active: true, updatedAt: new Date().toISOString() })
     toast.success('Bovino restaurado.')
@@ -116,12 +136,21 @@ export default function BovineDetail() {
       badge={inactive
         ? <Badge variant="neutral">Removido</Badge>
         : <Badge variant={departed ? 'neutral' : 'ok'}>{BOVINE_STATUS_LABEL[bovine.status]}{bovine.exitDate ? ` em ${formatDate(bovine.exitDate)}` : ''}</Badge>}
-      actions={can.writeHusbandry && !(departed && !inactive) && (
+      actions={can.writeHusbandry && (
         inactive ? (
           <Button variant="secondary" icon={<RotateCcw size={15} />} onClick={handleRestore} fullWidth>Restaurar</Button>
-        ) : (
+        ) : bovine.status === 'obito' ? (
+          <Button variant="secondary" icon={<Undo2 size={15} />} onClick={() => setConfirmUndoDeath(true)}>Desfazer óbito</Button>
+        ) : !departed && (
           <>
             <Button variant="secondary" icon={<Pencil size={15} />} onClick={() => navigate(`/bovines/${bovine.id}/edit`)}>Editar</Button>
+            <Button
+              variant="ghost"
+              icon={<HeartOff size={15} />}
+              onClick={() => { setDeathDate(todayISO()); setDeathCause(''); setDeathErrors([]); setDeathOpen(true) }}
+            >
+              Registrar óbito
+            </Button>
             <Button variant="ghost" icon={<Trash2 size={15} />} onClick={() => setConfirmRemove(true)} className="text-alert">Remover</Button>
           </>
         )
@@ -247,6 +276,51 @@ export default function BovineDetail() {
       <MembershipRecordModal id={open?.kind === 'membership' ? open.id : null} onClose={() => setOpen(null)} />
       <ApplicationRecordModal id={open?.kind === 'application' ? open.id : null} onClose={() => setOpen(null)} />
       <TransferRecordModal id={open?.kind === 'transfer' ? open.id : null} onClose={() => setOpen(null)} />
+
+      <Modal
+        isOpen={deathOpen}
+        onClose={() => setDeathOpen(false)}
+        title="Registrar óbito"
+        description={`${bovine.name}${bovine.earTag ? ` · brinco ${bovine.earTag}` : ''}`}
+        size="sm"
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setDeathOpen(false)}>Cancelar</Button>
+            <Button variant="danger" icon={<HeartOff size={15} />} onClick={handleRegisterDeath}>Registrar óbito</Button>
+          </>
+        }
+      >
+        <div className="flex flex-col gap-3">
+          <Input label="Data do óbito" type="date" required max={todayISO()} value={deathDate} onChange={(e) => { setDeathDate(e.target.value); setDeathErrors([]) }} />
+          <Input label="Causa" maxLength={120} value={deathCause} onChange={(e) => setDeathCause(e.target.value)} helperText="Opcional. Fica nas observações do bovino." />
+          {deathErrors.length > 0 && (
+            <ul role="alert" className="text-caption text-alert-dark list-disc pl-4">
+              {deathErrors.map((e) => <li key={e}>{e}</li>)}
+            </ul>
+          )}
+          <p className="text-caption text-gray-500">
+            O bovino passa a "Óbito", sai do rebanho e deixa de contar nas cabeças. Pesagens e aplicações continuam no histórico.
+          </p>
+        </div>
+      </Modal>
+
+      <Modal
+        isOpen={confirmUndoDeath}
+        onClose={() => setConfirmUndoDeath(false)}
+        title="Desfazer óbito?"
+        size="sm"
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setConfirmUndoDeath(false)}>Cancelar</Button>
+            <Button icon={<Undo2 size={15} />} onClick={handleUndoDeath}>Desfazer óbito</Button>
+          </>
+        }
+      >
+        <p className="text-body text-gray-600">
+          O bovino volta a ativo. O pertencimento encerrado no óbito <strong>não</strong> é reaberto:
+          inclua-o num rebanho pelo pertencimento, se for o caso.
+        </p>
+      </Modal>
 
       <Modal
         isOpen={confirmRemove}

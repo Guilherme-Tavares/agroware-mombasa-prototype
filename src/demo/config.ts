@@ -1,4 +1,4 @@
-import type { AdministrationRoute, FeedType, HerdPurpose, MedicationType, SeasonType, TroughMaterial } from '@/types/domain'
+import type { AdministrationRoute, ExpenseGroup, FeedType, HerdPurpose, MedicationType, PaymentMethod, PersonType, SeasonType, TroughMaterial } from '@/types/domain'
 
 // Parâmetros da rotina de demonstração (Etapa 7a). Todos os dados gerados são
 // fictícios; nada aqui reproduz uma propriedade real. Faixas são [mínimo, máximo].
@@ -26,6 +26,72 @@ export interface DemoFeedSpec {
   capacityKg: readonly number[]
   consumptionKgPerDay: Range
   minimumStockKg: number
+}
+
+export interface DemoClientSpec {
+  key: string
+  /** Nome inventado e claramente fictício; sem documento. */
+  name: string
+  personType: PersonType
+}
+
+export interface DemoExpenseCategorySpec {
+  key: string
+  name: string
+  group: ExpenseGroup
+}
+
+/** Despesa recorrente: a cada `everyMonths` meses, no dia `day` (ou só no mês `month`). */
+export interface DemoRecurringExpense {
+  category: string
+  description: string
+  amount: Range
+  day: number
+  everyMonths?: number
+  month?: number
+}
+
+/** Vendas (Etapa 7b): lotes de engorda no peso de abate, nos últimos meses. */
+export interface DemoSalesConfig {
+  count: Range
+  headsPerSale: Range
+  /** Faixa de peso dos bovinos vendidos (kg). */
+  weightKg: Range
+  pricePerArroba: Range
+  /** Janela das vendas, em dias antes do dia da execução. */
+  daysBack: Range
+  /** Vendas que vão para frigorífico (o resto, para pecuaristas). */
+  slaughterhouseClients: string[]
+  otherClients: string[]
+  paymentMethods: readonly PaymentMethod[]
+  /** Prazo da venda a prazo, em dias. */
+  termDays: Range
+  /** Cabeças do rascunho de hoje. */
+  draftHeads: Range
+}
+
+export interface DemoFinanceConfig {
+  clients: DemoClientSpec[]
+  categories: DemoExpenseCategorySpec[]
+  recurring: DemoRecurringExpense[]
+  /** Saldo do primeiro caixa e saldo mínimo; abaixo dele, o planejamento lança um aporte do proprietário. */
+  initialCashBalance: number
+  minCashBalance: number
+  contributionStep: number
+  /** Preço de compra dos insumos, para as despesas de cada entrada de estoque. */
+  medicationPricePerMl: Record<string, number>
+  feedPricePerKg: Record<string, number>
+  medicationCategory: string
+  feedCategory: string
+  /** Meses fechados com pequena diferença na conferência (R$). */
+  closingDifferences: readonly number[]
+  /** Lançamento manual pendente, vencendo depois de hoje. */
+  pendingManual: { description: string; amount: Range; dueInDays: Range }
+}
+
+export interface DemoDeathConfig {
+  count: number
+  causes: readonly string[]
 }
 
 export interface DemoCampaign {
@@ -88,6 +154,9 @@ export interface DemoConfig {
   troughMaterials: readonly TroughMaterial[]
   refillHistoryDays: number
   refillIntervalDays: Range
+  sales: DemoSalesConfig
+  deaths: DemoDeathConfig
+  finance: DemoFinanceConfig
 }
 
 export const DEFAULT_DEMO_CONFIG: DemoConfig = {
@@ -161,4 +230,58 @@ export const DEFAULT_DEMO_CONFIG: DemoConfig = {
   troughMaterials: ['concreto', 'madeira', 'plastico', 'metal'],
   refillHistoryDays: 120,
   refillIntervalDays: [6, 8],
+  sales: {
+    count: [4, 5],
+    headsPerSale: [5, 8],
+    weightKg: [480, 550],
+    pricePerArroba: [300, 330],
+    daysBack: [12, 170],
+    slaughterhouseClients: ['frigorifico_a', 'frigorifico_b', 'casa_carnes'],
+    otherClients: ['fulano', 'beltrano'],
+    paymentMethods: ['pix', 'transferencia', 'boleto'],
+    termDays: [20, 30],
+    draftHeads: [4, 6],
+  },
+  deaths: {
+    count: 2,
+    causes: ['Tristeza parasitária', 'Picada de cobra', 'Acidente no curral'],
+  },
+  finance: {
+    // Nomes inventados e claramente fictícios, sem CPF nem CNPJ.
+    clients: [
+      { key: 'frigorifico_a', name: 'Frigorífico Exemplo Ltda.', personType: 'juridica' },
+      { key: 'frigorifico_b', name: 'Frigorífico Modelo do Norte', personType: 'juridica' },
+      { key: 'casa_carnes', name: 'Casa de Carnes Demonstração', personType: 'juridica' },
+      { key: 'fulano', name: 'Fulano de Tal', personType: 'fisica' },
+      { key: 'beltrano', name: 'Beltrano Exemplo', personType: 'fisica' },
+      { key: 'sicrano', name: 'Sicrano Modelo', personType: 'fisica' },
+    ],
+    categories: [
+      { key: 'alimentacao', name: 'Alimentação e suplementos', group: 'insumo_alimenticio' },
+      { key: 'sanidade', name: 'Medicamentos e vacinas', group: 'insumo_sanitario' },
+      { key: 'mao_obra', name: 'Mão de obra', group: 'servico' },
+      { key: 'veterinario', name: 'Assistência veterinária', group: 'servico' },
+      { key: 'manutencao', name: 'Cercas e manutenção', group: 'infraestrutura' },
+      { key: 'energia', name: 'Energia elétrica', group: 'infraestrutura' },
+      { key: 'combustivel', name: 'Combustível', group: 'outro' },
+      { key: 'impostos', name: 'Impostos e taxas', group: 'outro' },
+    ],
+    recurring: [
+      { category: 'mao_obra', description: 'Salário do vaqueiro', amount: [2300, 2500], day: 5 },
+      { category: 'energia', description: 'Conta de energia elétrica', amount: [280, 520], day: 12 },
+      { category: 'combustivel', description: 'Diesel e gasolina', amount: [450, 900], day: 18 },
+      { category: 'manutencao', description: 'Manutenção de cercas e cochos', amount: [600, 2200], day: 22, everyMonths: 3 },
+      { category: 'veterinario', description: 'Visita técnica do veterinário', amount: [400, 800], day: 8, everyMonths: 4 },
+      { category: 'impostos', description: 'ITR do exercício', amount: [300, 600], day: 25, month: 9 },
+    ],
+    initialCashBalance: 25000,
+    minCashBalance: 5000,
+    contributionStep: 5000,
+    medicationPricePerMl: { ivermectina: 0.18, doramectina: 0.34, albendazol: 0.08, oxitetraciclina: 0.3, clostridioses: 0.6, ade: 0.24 },
+    feedPricePerKg: { racao: 1.4, sal: 3.2, nucleo: 4.5, quirera: 1.3 },
+    medicationCategory: 'sanidade',
+    feedCategory: 'alimentacao',
+    closingDifferences: [-35, 20, -12],
+    pendingManual: { description: 'Arrendamento de pasto (parcela)', amount: [1800, 2400], dueInDays: [8, 15] },
+  },
 }

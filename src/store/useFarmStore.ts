@@ -44,7 +44,7 @@ import type {
 import type { DemoRun } from '@/types/demo'
 import { FORAGE_SPECIES } from '@/data/forageSpecies'
 import { planRefill, troughStatus } from '@/domain/feedTrough'
-import { isBovineActive } from '@/domain/bovine'
+import { deathBlockers, deathNote, isBovineActive } from '@/domain/bovine'
 import {
   cancelSaleEffects, computeSaleTotals, confirmSaleEffects, draftSaleCode, validateSaleConfirmation,
 } from '@/domain/sale'
@@ -71,6 +71,7 @@ import { persistStorage, reportRehydrateErrors } from '@/store/persistStorage'
 import { migrateToV3, migrateToV5 } from '@/store/farmMigrations'
 import type { NotificationSeverity } from '@/types/domain'
 import { todayISO } from '@/utils/dates'
+import { businessDate, businessNow } from '@/store/businessClock'
 import { differenceInCalendarDays, parseISO } from 'date-fns'
 
 // ── Movimentos de estoque ──
@@ -344,6 +345,10 @@ interface FarmState {
   /** Com `finance`, mantém o lançamento de aquisição (valor de aquisição) em sincronia. Devolve os erros. */
   addBovine: (bovine: Bovine, opts?: { finance?: FinanceOptions }) => string[]
   updateBovine: (id: string, updates: Partial<Bovine>, opts?: { finance?: FinanceOptions }) => string[]
+  /** Óbito: situação `obito`, data de baixa, sai do rebanho e encerra o pertencimento aberto. */
+  registerDeath: (id: string, input: { date: string; cause?: string }) => string[]
+  /** Desfaz o óbito registrado por engano: volta a ativo, sem reabrir o pertencimento (como no cancelamento da venda). */
+  undoDeath: (id: string) => string[]
   allocateHerd: (allocation: Allocation) => void
   deallocateHerd: (herdId: string) => void
   refillFeedTrough: (input: RefillInput) => void
@@ -512,8 +517,8 @@ function financeCtx(state: FarmState, propertyId: string, link: LinkContext['lin
     id: crypto.randomUUID(),
     nextId: () => crypto.randomUUID(),
     userId: state.currentUserId ?? '',
-    date: todayISO(),
-    now: new Date().toISOString(),
+    date: businessDate(),
+    now: businessNow(),
     propertyId,
     link,
     open: openRegisterOf(state.cashRegisters, propertyId),
@@ -533,7 +538,7 @@ function acquisitionTarget(b: Bovine): LinkedEntryTarget | null {
   return {
     type: 'saida', origin: 'aquisicao_bovino',
     description: `Aquisição de ${b.name}${b.earTag ? ` · ${b.earTag}` : ''}`,
-    amount: b.acquisitionValue!, accrualDate: b.entryDate ?? todayISO(), dueDate: b.entryDate ?? todayISO(),
+    amount: b.acquisitionValue!, accrualDate: b.entryDate ?? businessDate(), dueDate: b.entryDate ?? businessDate(),
   }
 }
 
@@ -816,6 +821,44 @@ export const useFarmStore = create<FarmState>()(
           financeCtx(state, pid, { bovineId: id }, !!opts.finance.settleNow))
         if (sync.errors.length) return sync.errors
         set({ bovines, financialEntries: sync.entries })
+        return []
+      },
+
+      registerDeath: (id, input) => {
+        const state = get()
+        const bovine = state.bovines.find((b) => b.id === id)
+        if (!bovine) return ['Bovino não encontrado.']
+        const lastWeighing = state.weighings
+          .filter((w) => w.bovineId === id && w.active !== false)
+          .reduce<string | undefined>((max, w) => (!max || w.date > max ? w.date : max), undefined)
+        const errors = deathBlockers(bovine, input.date, businessDate(), lastWeighing)
+        if (errors.length) return errors
+        const now = businessNow()
+        set({
+          bovines: state.bovines.map((b) => (b.id === id ? {
+            ...b, status: 'obito', exitDate: input.date, herdId: undefined,
+            notes: deathNote(b.notes, input.date, input.cause), updatedAt: now,
+          } : b)),
+          memberships: state.memberships.map((m) => (m.bovineId === id && isOpenInterval(m)
+            ? { ...m, endDate: input.date, updatedAt: now }
+            : m)),
+        })
+        return []
+      },
+
+      undoDeath: (id) => {
+        const state = get()
+        const bovine = state.bovines.find((b) => b.id === id)
+        if (!bovine) return ['Bovino não encontrado.']
+        if (bovine.status !== 'obito') return ['O bovino não tem óbito registrado.']
+        const now = businessNow()
+        const record = `Óbito desfeito em ${formatDate(businessDate())}`
+        set({
+          bovines: state.bovines.map((b) => (b.id === id ? {
+            ...b, status: 'ativo', exitDate: undefined,
+            notes: [b.notes, record].filter(Boolean).join(' · ').slice(-255), updatedAt: now,
+          } : b)),
+        })
         return []
       },
 
@@ -1595,7 +1638,7 @@ export const useFarmStore = create<FarmState>()(
         if (!input.date) errors.push('Informe a data da venda.')
         if (errors.length) return { ok: false, errors }
 
-        const now = new Date().toISOString()
+        const now = businessNow()
         const id = existing?.id ?? crypto.randomUUID()
         const totals = computeSaleTotals(input.items, input.pricePerArroba ?? 0)
         const sale: Sale = {
@@ -1635,7 +1678,7 @@ export const useFarmStore = create<FarmState>()(
         const sale = state.sales.find((v) => v.id === id)
         if (!sale) return ['Venda não encontrada.']
         if (sale.status !== 'rascunho') return ['Venda confirmada não pode ser removida; cancele-a com motivo.']
-        const now = new Date().toISOString()
+        const now = businessNow()
         set({ sales: state.sales.map((v) => (v.id === id ? { ...v, active: false, updatedAt: now } : v)) })
         return []
       },
@@ -1655,7 +1698,7 @@ export const useFarmStore = create<FarmState>()(
         if (sale.dueDate && sale.dueDate < sale.date) errors.push('O vencimento não pode ser antes da data da venda.')
         if (errors.length) return { ok: false, errors }
 
-        const now = new Date().toISOString()
+        const now = businessNow()
         const totals = computeSaleTotals(draftItems, sale.pricePerArroba!)
         const code = nextDocumentCode(
           'VND', Number(sale.date.slice(0, 4)),
@@ -1715,12 +1758,12 @@ export const useFarmStore = create<FarmState>()(
         const errors = openCashBlockers(state.cashRegisters, pid)
         if (!(openingBalance >= 0)) errors.push('O saldo inicial não pode ser negativo.')
         if (errors.length) return { ok: false, errors }
-        const now = new Date().toISOString()
+        const now = businessNow()
         const register: CashRegister = {
           id: crypto.randomUUID(),
           propertyId: pid,
           openedByUserId: state.currentUserId ?? '',
-          code: nextDocumentCode('CX', Number(todayISO().slice(0, 4)),
+          code: nextDocumentCode('CX', Number(businessDate().slice(0, 4)),
             state.cashRegisters.filter((r) => r.propertyId === pid).map((r) => r.code)),
           status: 'aberto',
           openedAt: now,
@@ -1740,7 +1783,7 @@ export const useFarmStore = create<FarmState>()(
         if (!reg || reg.status !== 'aberto') return ['O caixa não está aberto.']
         if (!Number.isFinite(counted) || counted < 0) return ['Informe o saldo conferido.']
         const sum = closeSummary(reg, state.financialEntries, counted)
-        const now = new Date().toISOString()
+        const now = businessNow()
         const extra = notes?.trim()
         set({
           cashRegisters: state.cashRegisters.map((r) => (r.id === id ? {
@@ -1767,8 +1810,8 @@ export const useFarmStore = create<FarmState>()(
         const blockers = reopenBlockers(reg, state.cashRegisters)
         if (blockers.length) return blockers
         if (!reason.trim()) return ['Informe o motivo da reabertura.']
-        const now = new Date().toISOString()
-        const record = `Reaberto em ${formatDate(todayISO())}: ${reason.trim()} (fechado antes com conferido ${formatCurrency(reg.countedClosingBalance ?? 0)} e diferença ${formatCurrency(reg.difference ?? 0)})`
+        const now = businessNow()
+        const record = `Reaberto em ${formatDate(businessDate())}: ${reason.trim()} (fechado antes com conferido ${formatCurrency(reg.countedClosingBalance ?? 0)} e diferença ${formatCurrency(reg.difference ?? 0)})`
         set({
           cashRegisters: state.cashRegisters.map((r) => (r.id === id ? {
             ...r,
@@ -1825,7 +1868,7 @@ export const useFarmStore = create<FarmState>()(
         if (entry.status !== 'pendente') return ['Só lançamentos pendentes podem ser corrigidos; o liquidado se estorna.']
         const errors = validateManualEntry(input)
         if (errors.length) return errors
-        const now = new Date().toISOString()
+        const now = businessNow()
         set({
           financialEntries: state.financialEntries.map((e) => (e.id === id ? {
             ...e, type: input.type, description: input.description.trim().slice(0, 150), amount: round2(input.amount),
@@ -1843,7 +1886,7 @@ export const useFarmStore = create<FarmState>()(
         const errors = settleBlockers(entry, open)
         if (!input.date) errors.push('Informe a data da liquidação.')
         if (errors.length) return errors
-        const now = new Date().toISOString()
+        const now = businessNow()
         set({
           financialEntries: state.financialEntries.map((e) => (e.id === id
             ? { ...e, ...settlePatch(open!, input.date, input.paymentMethod), updatedAt: now }
@@ -1872,7 +1915,7 @@ export const useFarmStore = create<FarmState>()(
         if (!entry) return ['Lançamento não encontrado.']
         if (entry.origin !== 'manual') return [ORIGIN_UNDO_HINT[entry.origin]]
         if (entry.status !== 'pendente') return ['Só lançamentos pendentes podem ser cancelados; o liquidado se estorna.']
-        const now = new Date().toISOString()
+        const now = businessNow()
         set({ financialEntries: state.financialEntries.map((e) => (e.id === id ? { ...e, status: 'cancelado', updatedAt: now } : e)) })
         return []
       },
