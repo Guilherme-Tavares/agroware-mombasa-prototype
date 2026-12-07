@@ -5,8 +5,8 @@ import { useMapPanZoom, type MapPanZoomApi } from '@/hooks/useMapPanZoom'
 import {
   polygonCentroid, polygonToPoints, pointInPolygon,
   isNearPolygonEdge, snapToEdges, polygonsOverlap, segmentsIntersect,
-} from '@/utils/geometry'
-import { calculateHPPercentage, getHPStatus } from '@/utils/hp-system'
+} from '@/domain/geometry'
+import { troughLevel, troughStatus } from '@/domain/feedTrough'
 import type { Point } from '@/types/domain'
 
 const VIEWBOX_W = 1000
@@ -343,7 +343,7 @@ export default function StylizedFarmMap({
           const isSelected = selected?.type === 'division' && selected.id === div.id
           const baseFill   = div.forageId ? (FORAGE_BASE_FILL[div.forageId] ?? '#B8DDB5') : '#CFE8C8'
           const hasCritical = farmTroughs.some(
-            (t) => t.divisionId === div.id && calculateHPPercentage(t.currentAmount, t.capacity) <= 20,
+            (t) => t.divisionId === div.id && troughStatus(t, new Date()).level === 'alert',
           )
           const clickable = mapMode.type === 'view'
           return (
@@ -424,8 +424,8 @@ export default function StylizedFarmMap({
 
         {/* Layer 5 — Trough markers (only for this farm) */}
         {layers.troughs && farmTroughs.map((t) => {
-          const pct = calculateHPPercentage(t.currentAmount, t.capacity)
-          const status = getHPStatus(pct)
+          const pct = troughStatus(t, new Date()).percentage
+          const status = troughLevel(pct)
           const isSelected = selected?.type === 'trough' && selected.id === t.id
           const isBeingRepositioned = mapMode.type === 'reposition' && mapMode.elementType === 'trough' && mapMode.elementId === t.id
           return (
@@ -448,13 +448,13 @@ export default function StylizedFarmMap({
           const trough = farmTroughs.find((t) => t.id === mapMode.elementId)
           if (!trough) return null
           const inDiv = farmDivisions.some((d) => pointInPolygon(cursorVB, d.polygon))
-          const pct = calculateHPPercentage(trough.currentAmount, trough.capacity)
+          const pct = troughStatus(trough, new Date()).percentage
           return (
             <TroughMarker
               key="place-trough-preview"
               position={cursorVB}
               identifier={trough.identifier}
-              status={getHPStatus(pct)}
+              status={troughLevel(pct)}
               isSelected={false}
               isCritical={false}
               dimmed={!inDiv}

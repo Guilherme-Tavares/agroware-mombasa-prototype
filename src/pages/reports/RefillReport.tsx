@@ -6,6 +6,7 @@ import { formatDate } from '@/utils/format'
 import { downloadCsv } from '@/utils/csv'
 import ReportScreen, { ReportFilters, ReportKpi } from '@/components/report/ReportScreen.tsx'
 import Input from '@/components/ui/Input.tsx'
+import { todayISO } from '@/utils/dates'
 
 interface Row { key: string; troughId: string; date: string; amount: number; feedId: string }
 function startOfYear(): string { return `${new Date().getFullYear()}-01-01` }
@@ -13,10 +14,11 @@ function startOfYear(): string { return `${new Date().getFullYear()}-01-01` }
 export default function RefillReport() {
   const farm        = useFarmStore((s) => s.farm)
   const feedTroughs = useFarmStore((s) => s.feedTroughs)
+  const refills     = useFarmStore((s) => s.feedTroughRefills)
   const divisions   = useFarmStore((s) => s.divisions)
   const feeds       = useFarmStore((s) => s.feeds)
 
-  const today = new Date().toISOString().split('T')[0]
+  const today = todayISO()
   const [from, setFrom] = useState(startOfYear())
   const [to, setTo]     = useState(today)
 
@@ -25,14 +27,16 @@ export default function RefillReport() {
   const divIds = useMemo(() => new Set(divisions.filter((d) => !farm || d.farmId === farm.id).map((d) => d.id)), [divisions, farm])
 
   const rows = useMemo<Row[]>(() => {
-    const all: Row[] = []
-    feedTroughs.filter((t) => divIds.has(t.divisionId)).forEach((t) => {
-      t.refillHistory.forEach((r, i) => all.push({ key: `${t.id}-${i}-${r.date}`, troughId: t.id, date: r.date, amount: r.amount, feedId: r.feedId }))
-    })
+    const farmTroughIds = new Set(feedTroughs.filter((t) => divIds.has(t.divisionId)).map((t) => t.id))
+    // Quantidade = o que foi colocado no cocho (debitado do estoque); nos
+    // registros sem esse dado, o total após o abastecimento.
+    const all: Row[] = refills
+      .filter((r) => r.active !== false && farmTroughIds.has(r.troughId))
+      .map((r) => ({ key: r.id, troughId: r.troughId, date: r.date, amount: r.addedKg ?? r.initialKg, feedId: r.feedId }))
     return all
       .filter((r) => (!from || r.date >= from) && (!to || r.date <= to))
       .sort((a, b) => b.date.localeCompare(a.date))
-  }, [feedTroughs, divIds, from, to])
+  }, [refills, feedTroughs, divIds, from, to])
 
   const totalKg = rows.reduce((s, r) => s + r.amount, 0)
 

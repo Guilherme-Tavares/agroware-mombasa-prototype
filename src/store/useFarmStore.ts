@@ -34,13 +34,24 @@ import type {
   Sale,
   Notification,
   NotificationUser,
-  Refill,
+  FeedTroughRefill,
+  Client,
+  SaleItem,
+  CashRegister,
+  FinancialEntry,
 } from '@/types/domain'
 import { FORAGE_SPECIES } from '@/data/forageSpecies'
-import { calculateHPPercentage } from '@/utils/hp-system'
+import { planRefill, troughStatus } from '@/domain/feedTrough'
+import { isBovineActive } from '@/domain/bovine'
+import { computeSaleTotals, confirmSaleEffects, validateSaleConfirmation } from '@/domain/sale'
+import type { SaleEffects } from '@/domain/sale'
+import { nextDocumentCode } from '@/domain/documentCode'
+import { withdrawalEndDate } from '@/domain/withdrawal'
 import { formatDate } from '@/utils/format'
 import { persistStorage, reportRehydrateErrors } from '@/store/persistStorage'
+import { migrateToV3 } from '@/store/farmMigrations'
 import type { NotificationSeverity } from '@/types/domain'
+import { todayISO } from '@/utils/dates'
 
 // ── Helpers de débito de estoque (Slice 2) ──
 // Estoque é único por (propriedade, insumo). O débito subtrai do saldo, sem
@@ -102,13 +113,14 @@ function deriveConditions(state: FarmState): DerivedCondition[] {
 
   const divIds = new Set(state.divisions.filter((d) => d.farmId === propertyId).map((d) => d.id))
 
-  // Cocho crítico (HP ≤ 20%)
+  // Cocho crítico (nível estimado ≤ 20%)
+  const today = new Date()
   state.feedTroughs.filter((t) => divIds.has(t.divisionId) && t.active !== false).forEach((t) => {
-    const pct = calculateHPPercentage(t.currentAmount, t.capacity)
-    if (pct <= 20) out.push({
+    const { level, remainingKg, percentage } = troughStatus(t, today)
+    if (level === 'alert') out.push({
       type: 'cocho_critico', referenceType: 'feedTrough', referenceId: t.id, propertyId,
       title: `Cocho ${t.identifier} crítico`,
-      message: `Restam ${t.currentAmount} kg de ${t.capacity} kg (${Math.round(pct)}%).`,
+      message: `Restam cerca de ${Math.round(remainingKg)} kg de ${t.capacity} kg (${Math.round(percentage)}%).`,
       severity: 'critico',
     })
   })
@@ -139,7 +151,7 @@ function deriveConditions(state: FarmState): DerivedCondition[] {
 
   // Pesagem atrasada por rebanho
   state.herds.filter((h) => h.farmId === propertyId && h.active !== false).forEach((h) => {
-    const members = state.bovines.filter((b) => b.herdId === h.id && b.active !== false)
+    const members = state.bovines.filter((b) => b.herdId === h.id && isBovineActive(b))
     const latest = members.reduce((mx, b) => (b.lastWeighDate > mx ? b.lastWeighDate : mx), '')
     if (!latest) return
     const days = daysFromToday(latest)
@@ -194,6 +206,7 @@ interface FarmState {
   forages: Forage[]
   foragePlantings: ForagePlanting[]
   feedTroughs: FeedTrough[]
+  feedTroughRefills: FeedTroughRefill[]
 
   // Rebanho e animais
   herds: Herd[]
@@ -224,9 +237,13 @@ interface FarmState {
   // Financeiro
   expenseCategories: ExpenseCategory[]
   expenses: Expense[]
+  clients: Client[]
   saleLots: SaleLot[]
   saleLotBovines: SaleLotBovine[]
   sales: Sale[]
+  saleItems: SaleItem[]
+  cashRegisters: CashRegister[]
+  financialEntries: FinancialEntry[]
 
   // Notificações
   notifications: Notification[]
@@ -250,7 +267,7 @@ interface FarmState {
   updateBovine: (id: string, updates: Partial<Bovine>) => void
   allocateHerd: (allocation: Allocation) => void
   deallocateHerd: (herdId: string) => void
-  refillFeedTrough: (troughId: string, refill: Refill, newAmount: number) => void
+  refillFeedTrough: (input: RefillInput) => void
   updateDivision: (id: string, updates: Partial<Division>) => void
   updateHerd: (id: string, updates: Partial<Herd>) => void
   addProperty: (farm: Farm) => void
@@ -293,13 +310,69 @@ interface FarmState {
   markAllNotificationsRead: () => void
   addExpense: (expense: Expense) => void
   updateExpense: (id: string, updates: Partial<Expense>) => void
+  addClient: (client: Client) => void
+  updateClient: (id: string, updates: Partial<Client>) => void
   addSaleLot: (lot: SaleLot, bovineIds: string[]) => void
   updateSaleLot: (id: string, updates: Partial<SaleLot>) => void
-  registerSale: (sale: Sale) => void
+  /** Vende um lote comercial inteiro, confirmando a venda (ponte até o fluxo completo da Etapa 5). */
+  registerLotSale: (input: LotSaleInput) => LotSaleResult
   removeDivisionFromMap: (divisionId: string) => void
   removeHerdFromMap: (herdId: string) => void
   removeTroughFromMap: (troughId: string) => void
   removeFarmFromMap: () => void
+}
+
+/** Abastecimento: encher o cocho até `totalKg` na data `date`. */
+export interface RefillInput {
+  troughId: string
+  feedId: string
+  date: string
+  totalKg: number
+  consumptionRate?: number
+}
+
+export interface LotSaleInput {
+  saleLotId: string
+  /** Nome do comprador: vincula ao cliente com o mesmo nome ou cria um. */
+  clientName: string
+  date: string
+  pricePerArroba: number
+}
+
+export type LotSaleResult = { ok: true; sale: Sale } | { ok: false; errors: string[] }
+
+/** Aplica ao estado as mudanças descritas por `confirmSaleEffects`/`cancelSaleEffects`. */
+function applySaleEffects(state: FarmState, effects: SaleEffects, now: string): Partial<FarmState> {
+  const byBovine = new Map(effects.bovines.map((e) => [e.id, e]))
+  const closeById = new Map(effects.closeMemberships.map((c) => [c.id, c.endDate]))
+  return {
+    bovines: state.bovines.map((b) => {
+      const e = byBovine.get(b.id)
+      if (!e) return b
+      return { ...b, status: e.status, exitDate: e.exitDate, herdId: e.leaveHerd ? undefined : b.herdId, updatedAt: now }
+    }),
+    memberships: state.memberships.map((m) =>
+      closeById.has(m.id) ? { ...m, endDate: closeById.get(m.id), updatedAt: now } : m,
+    ),
+    saleLots: effects.saleLot
+      ? state.saleLots.map((l) => (l.id === effects.saleLot!.id ? { ...l, status: effects.saleLot!.status, updatedAt: now } : l))
+      : state.saleLots,
+  }
+}
+
+/**
+ * Completa a aplicação com o que o store sabe: o usuário que aplicou e o fim
+ * da carência, calculado pela carência do medicamento.
+ */
+function withApplicationDefaults(
+  application: MedicationApplication, medication: Medication | undefined, userId: string | null,
+): MedicationApplication {
+  return {
+    ...application,
+    userId: application.userId ?? userId ?? undefined,
+    route: application.route ?? medication?.route,
+    withdrawalEndDate: application.withdrawalEndDate ?? withdrawalEndDate(application.appliedAt, medication?.withdrawalDays),
+  }
 }
 
 const emptyState = {
@@ -316,6 +389,7 @@ const emptyState = {
   forages: FORAGE_SPECIES,
   foragePlantings: [],
   feedTroughs: [],
+  feedTroughRefills: [],
   herds: [],
   bovines: [],
   bovinePhotos: [],
@@ -334,9 +408,13 @@ const emptyState = {
   tasks: [],
   expenseCategories: [],
   expenses: [],
+  clients: [],
   saleLots: [],
   saleLotBovines: [],
   sales: [],
+  saleItems: [],
+  cashRegisters: [],
+  financialEntries: [],
   notifications: [],
   notificationUsers: [],
 }
@@ -346,7 +424,7 @@ type PersistedFarmState = Omit<FarmState, 'forages'>
 
 export const useFarmStore = create<FarmState>()(
   persist(
-    (set) => ({
+    (set, get) => ({
       ...emptyState,
 
       // Conta local (RF01 no modo local): nome obrigatório, sem e-mail nem
@@ -520,43 +598,67 @@ export const useFarmStore = create<FarmState>()(
         set((state) => ({
           allocations: state.allocations.map((a) =>
             a.herdId === herdId && a.active
-              ? { ...a, active: false, endDate: new Date().toISOString().split('T')[0] }
+              ? { ...a, active: false, endDate: todayISO() }
               : a,
           ),
         })),
 
-      // Abastecimento (RF30): atualiza o cocho (alimentando a autonomia via
-      // currentAmount/consumptionRate) e debita do estoque de alimento o delta
-      // efetivamente adicionado (novo total − saldo anterior). `refill.amount`
-      // permanece o total do abastecimento, usado pelo gráfico de evolução HP.
-      refillFeedTrough: (troughId, refill, newAmount) =>
+      // Abastecimento (RF30): registra o abastecimento, fecha o anterior com o
+      // que restava (estimado pelo consumo), renova o cache do cocho e debita
+      // do estoque de alimento só o que foi de fato colocado.
+      refillFeedTrough: (input) =>
         set((state) => {
-          const trough = state.feedTroughs.find((t) => t.id === troughId)
-          const previous = trough?.currentAmount ?? 0
-          const delta = Math.max(0, newAmount - previous)
+          const trough = state.feedTroughs.find((t) => t.id === input.troughId)
+          if (!trough) return state
+          const now = new Date().toISOString()
+          const { previousRemainingKg, addedKg } = planRefill(trough, input.totalKg, input.date)
+          const consumptionRate = input.consumptionRate ?? trough.consumptionRate
+          const refill: FeedTroughRefill = {
+            id: crypto.randomUUID(),
+            troughId: trough.id,
+            feedId: input.feedId,
+            date: input.date,
+            initialKg: input.totalKg,
+            remainingKg: input.totalKg,
+            consumptionRate,
+            depleted: false,
+            addedKg,
+            active: true,
+            createdAt: now,
+            updatedAt: now,
+          }
           return {
+            feedTroughRefills: [
+              ...state.feedTroughRefills.map((r) =>
+                r.troughId === trough.id && r.remainingKg === r.initialKg && r.active !== false && r.date <= input.date
+                  ? { ...r, remainingKg: previousRemainingKg, depleted: previousRemainingKg === 0, updatedAt: now }
+                  : r,
+              ),
+              refill,
+            ],
             feedTroughs: state.feedTroughs.map((t) =>
-              t.id === troughId
+              t.id === trough.id
                 ? {
                     ...t,
-                    currentAmount: newAmount,
-                    lastRefillDate: refill.date,
-                    currentFeedId: refill.feedId,
-                    consumptionRate: refill.consumptionRate ?? t.consumptionRate,
-                    refillHistory: [refill, ...t.refillHistory].slice(0, 10),
+                    currentAmount: input.totalKg,
+                    lastRefillDate: input.date,
+                    currentFeedId: input.feedId,
+                    consumptionRate,
+                    updatedAt: now,
                   }
                 : t,
             ),
-            feedStocks: state.activePropertyId && delta > 0
-              ? debitFeedStock(state.feedStocks, refill.feedId, state.activePropertyId, delta)
+            feedStocks: state.activePropertyId && addedKg > 0
+              ? debitFeedStock(state.feedStocks, input.feedId, state.activePropertyId, addedKg)
               : state.feedStocks,
           }
         }),
 
       // Aplicação de medicamento (RF29): registra e debita o estoque.
-      applyMedication: (application) =>
+      applyMedication: (input) =>
         set((state) => {
-          const med = state.medications.find((m) => m.id === application.medicationId)
+          const med = state.medications.find((m) => m.id === input.medicationId)
+          const application = withApplicationDefaults(input, med, state.currentUserId)
           return {
             medicationApplications: [...state.medicationApplications, application],
             medicationStocks: med?.propertyId
@@ -567,14 +669,15 @@ export const useFarmStore = create<FarmState>()(
 
       // Execução de evento sanitário (RF32): marca executado e, quando há
       // medicamento e bovino alvo, gera a aplicação (debitando o estoque).
-      executeSanitaryEvent: (eventId, application) =>
+      executeSanitaryEvent: (eventId, input) =>
         set((state) => {
-          const today = new Date().toISOString().split('T')[0]
+          const today = todayISO()
           let medicationApplications = state.medicationApplications
           let medicationStocks = state.medicationStocks
-          if (application) {
+          if (input) {
+            const med = state.medications.find((m) => m.id === input.medicationId)
+            const application = withApplicationDefaults(input, med, state.currentUserId)
             medicationApplications = [...medicationApplications, application]
-            const med = state.medications.find((m) => m.id === application.medicationId)
             if (med?.propertyId) {
               medicationStocks = debitMedicationStock(medicationStocks, application.medicationId, med.propertyId, application.dose, application.doseUnit)
             }
@@ -584,7 +687,7 @@ export const useFarmStore = create<FarmState>()(
             medicationStocks,
             sanitaryEvents: state.sanitaryEvents.map((e) =>
               e.id === eventId
-                ? { ...e, status: 'executado' as const, executionDate: today, applicationId: application?.id ?? e.applicationId }
+                ? { ...e, status: 'executado' as const, executionDate: today, applicationId: input?.id ?? e.applicationId }
                 : e,
             ),
           }
@@ -969,7 +1072,15 @@ export const useFarmStore = create<FarmState>()(
         }),
 
       addExpense: (expense) =>
-        set((state) => ({ expenses: [...state.expenses, expense] })),
+        set((state) => ({ expenses: [...state.expenses, { ...expense, userId: expense.userId ?? state.currentUserId ?? undefined }] })),
+
+      addClient: (client) =>
+        set((state) => ({ clients: [...state.clients, client] })),
+
+      updateClient: (id, updates) =>
+        set((state) => ({
+          clients: state.clients.map((c) => (c.id === id ? { ...c, ...updates } : c)),
+        })),
 
       updateExpense: (id, updates) =>
         set((state) => ({
@@ -998,37 +1109,74 @@ export const useFarmStore = create<FarmState>()(
           saleLots: state.saleLots.map((l) => (l.id === id ? { ...l, ...updates } : l)),
         })),
 
-      // Venda (RF41): ao confirmar, marca o lote como vendido, inativa os bovinos
-      // do lote e encerra seus pertencimentos ativos.
-      registerSale: (sale) =>
-        set((state) => {
-          const now = new Date().toISOString()
-          const bovineIds = new Set(
-            state.saleLotBovines
-              .filter((lb) => lb.saleLotId === sale.saleLotId && lb.active !== false)
-              .map((lb) => lb.bovineId),
-          )
-          return {
-            sales: [...state.sales, sale],
-            saleLots: state.saleLots.map((l) =>
-              l.id === sale.saleLotId ? { ...l, status: 'vendido' as const, updatedAt: now } : l,
-            ),
-            bovines: state.bovines.map((b) =>
-              bovineIds.has(b.id) ? { ...b, active: false, updatedAt: now } : b,
-            ),
-            memberships: state.memberships.map((m) =>
-              bovineIds.has(m.bovineId) && !m.endDate && m.active !== false
-                ? { ...m, endDate: sale.date, updatedAt: now }
-                : m,
-            ),
-          }
-        }),
+      // Venda de lote (RF41): um item por bovino do lote, com o peso atual;
+      // totais, validação e efeitos vêm de src/domain/sale.ts. Confirmar marca
+      // os bovinos como vendidos, encerra os pertencimentos e o lote.
+      registerLotSale: (input) => {
+        const state = get()
+        const lot = state.saleLots.find((l) => l.id === input.saleLotId)
+        if (!lot) return { ok: false, errors: ['Lote não encontrado.'] }
+        const now = new Date().toISOString()
+
+        const name = input.clientName.trim()
+        const existingClient = state.clients.find(
+          (c) => c.propertyId === lot.propertyId && c.active !== false && c.name.toLowerCase() === name.toLowerCase(),
+        )
+        const client: Client | undefined = existingClient ?? (name
+          ? { id: crypto.randomUUID(), propertyId: lot.propertyId, name, active: true, createdAt: now, updatedAt: now }
+          : undefined)
+
+        const items = state.saleLotBovines
+          .filter((lb) => lb.saleLotId === lot.id && lb.active !== false)
+          .map((lb) => ({ bovineId: lb.bovineId, weightKg: state.bovines.find((b) => b.id === lb.bovineId)?.currentWeight ?? 0 }))
+        const errors = validateSaleConfirmation(
+          { clientId: client?.id, date: input.date, pricePerArroba: input.pricePerArroba, items },
+          state.bovines,
+        )
+        if (errors.length > 0 || !client) return { ok: false, errors }
+
+        const totals = computeSaleTotals(items, input.pricePerArroba)
+        const code = nextDocumentCode(
+          'VND', Number(input.date.slice(0, 4)),
+          state.sales.filter((s) => s.propertyId === lot.propertyId).map((s) => s.code),
+        )
+        const sale: Sale = {
+          id: crypto.randomUUID(),
+          propertyId: lot.propertyId,
+          clientId: client.id,
+          userId: state.currentUserId ?? '',
+          saleLotId: lot.id,
+          code,
+          status: 'confirmada',
+          date: input.date,
+          totalWeightKg: totals.totalWeightKg,
+          totalArrobas: totals.totalArrobas,
+          pricePerArroba: input.pricePerArroba,
+          totalValue: totals.totalValue,
+          active: true,
+          createdAt: now,
+          updatedAt: now,
+        }
+        const saleItems: SaleItem[] = totals.items.map((item) => ({
+          id: crypto.randomUUID(), saleId: sale.id, bovineId: item.bovineId, weightKg: item.weightKg,
+          arrobas: item.arrobas, itemValue: item.itemValue, active: true, createdAt: now, updatedAt: now,
+        }))
+        const effects = confirmSaleEffects(sale, saleItems, state.memberships)
+
+        set({
+          ...applySaleEffects(state, effects, now),
+          clients: existingClient ? state.clients : [...state.clients, client],
+          sales: [...state.sales, sale],
+          saleItems: [...state.saleItems, ...saleItems],
+        })
+        return { ok: true, sale }
+      },
 
       // Remove a divisão do mapa: limpa o polígono, desvincula os cochos e
       // encerra as alocações ativas — o registro da divisão permanece intacto.
       removeDivisionFromMap: (divisionId) =>
         set((state) => {
-          const today = new Date().toISOString().split('T')[0]
+          const today = todayISO()
           return {
             divisions: state.divisions.map((d) =>
               d.id === divisionId ? { ...d, polygon: [], geoPolygon: undefined } : d,
@@ -1049,7 +1197,7 @@ export const useFarmStore = create<FarmState>()(
       // Remove o rebanho do mapa: limpa a posição e encerra a alocação ativa.
       removeHerdFromMap: (herdId) =>
         set((state) => {
-          const today = new Date().toISOString().split('T')[0]
+          const today = todayISO()
           return {
             herds: state.herds.map((h) =>
               h.id === herdId ? { ...h, position: undefined } : h,
@@ -1077,7 +1225,7 @@ export const useFarmStore = create<FarmState>()(
       removeFarmFromMap: () =>
         set((state) => {
           if (!state.farm) return state
-          const today = new Date().toISOString().split('T')[0]
+          const today = todayISO()
           const farmId = state.farm.id
           const farmDivIds = new Set(
             state.divisions.filter((d) => d.farmId === farmId).map((d) => d.id),
@@ -1116,10 +1264,13 @@ export const useFarmStore = create<FarmState>()(
       // descarta dados do usuário: coleções ausentes vêm do estado inicial
       // pelo merge.
       // v2: o catálogo de forrageiras deixa de ser gravado.
-      version: 2,
+      // v3: modelo v2.6 (abastecimentos como coleção, situação do bovino,
+      // venda com cliente, código e itens). Ver src/store/farmMigrations.ts.
+      version: 3,
       migrate: (persistedState: unknown, version: number) => {
-        const state = persistedState as PersistedFarmState & { forages?: unknown }
+        let state = persistedState as PersistedFarmState & { forages?: unknown }
         if (version < 2) delete state.forages
+        if (version < 3) state = migrateToV3(state as Parameters<typeof migrateToV3>[0]) as typeof state
         return state
       },
       onRehydrateStorage: reportRehydrateErrors<FarmState>(),

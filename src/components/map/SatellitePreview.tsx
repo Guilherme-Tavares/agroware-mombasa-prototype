@@ -4,7 +4,7 @@ import * as L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
 
 import { useFarmStore } from '@/store/useFarmStore'
-import { calculateHPPercentage, getHPStatus } from '@/utils/hp-system'
+import { troughLevel, troughStatus } from '@/domain/feedTrough'
 import { TILE_SOURCES } from '@/lib/tiles'
 import OfflineTiles from './OfflineTiles.tsx'
 import type { GeoPoint } from '@/types/domain'
@@ -121,7 +121,7 @@ export default function SatellitePreview({ onFail }: SatellitePreviewProps) {
             radius={5}
             pathOptions={{
               color: '#FFFFFF', weight: 1.5,
-              fillColor: HP_HEX[getHPStatus(calculateHPPercentage(t.currentAmount, t.capacity))],
+              fillColor: HP_HEX[troughLevel(troughStatus(t, new Date()).percentage)],
               fillOpacity: 0.95,
             }}
           />

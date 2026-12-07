@@ -5,6 +5,7 @@ import { ChevronLeft, Package, Trash2, RotateCcw, Beef, Tag } from 'lucide-react
 import type { ReactNode } from 'react'
 
 import { useFarmStore } from '@/store/useFarmStore'
+import { kgToArroba } from '@/domain/weight'
 import { useAccess } from '@/hooks/useAccess'
 import AccessDenied from '@/components/ui/AccessDenied.tsx'
 import { useToast } from '@/hooks/useToast'
@@ -14,7 +15,6 @@ import Badge from '@/components/ui/Badge.tsx'
 import Modal from '@/components/ui/Modal.tsx'
 import EmptyState from '@/components/ui/EmptyState.tsx'
 
-const KG_PER_ARROBA = 30
 
 function DataRow({ label, value }: { label: string; value: ReactNode }) {
   return (
@@ -44,7 +44,7 @@ export default function SaleLotDetail() {
     return bovines.filter((b) => ids.has(b.id))
   }, [lotBovineLinks, bovines, id])
   const totalWeight = members.reduce((s, b) => s + b.currentWeight, 0)
-  const sale = sales.find((s) => s.saleLotId === id)
+  const sale = sales.find((s) => s.saleLotId === id && s.status !== 'cancelada')
 
   // Financeiro é exclusivo do produtor (escopo §6.2): a leitura também, não
   // apenas o lançamento.
@@ -103,7 +103,7 @@ export default function SaleLotDetail() {
       <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5">
         <DataRow label="Cabeças" value={String(members.length)} />
         <DataRow label="Peso total" value={<span className="font-data tabular-nums">{formatWeight(totalWeight)}</span>} />
-        <DataRow label="Arrobas" value={formatArrobas(totalWeight / KG_PER_ARROBA)} />
+        <DataRow label="Arrobas" value={formatArrobas(kgToArroba(totalWeight))} />
         <DataRow label="Status" value={<Badge variant={sold ? 'neutral' : 'ok'} size="sm">{sold ? 'Vendido' : 'Disponível'}</Badge>} />
       </div>
 

@@ -7,6 +7,7 @@ import Button from '@/components/ui/Button.tsx'
 import Input from '@/components/ui/Input.tsx'
 import Select from '@/components/ui/Select.tsx'
 import type { Division, DivisionType, Herd, HerdPurpose, FeedTrough, TroughMaterial } from '@/types/domain'
+import { todayISO } from '@/utils/dates'
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -199,7 +200,7 @@ function HerdForm({ onDone }: { onDone: (herdId: string) => void }) {
       farmId:    farm.id,
       name:      name.trim(),
       purpose,
-      formedAt:  new Date().toISOString().split('T')[0],
+      formedAt:  todayISO(),
       active:    true,
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
@@ -298,8 +299,7 @@ function TroughForm({ onDone }: { onDone: (troughId: string) => void }) {
       position:        { x: 0, y: 0 },
       currentAmount:   cap,
       consumptionRate: 10,
-      lastRefillDate:  new Date().toISOString().split('T')[0],
-      refillHistory:   [],
+      lastRefillDate:  todayISO(),
       active:          true,
       createdAt:       new Date().toISOString(),
       updatedAt:       new Date().toISOString(),

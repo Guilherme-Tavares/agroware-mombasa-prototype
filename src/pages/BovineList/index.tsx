@@ -4,6 +4,8 @@ import { motion } from 'framer-motion'
 import { CircleSmall, ChevronRight } from 'lucide-react'
 
 import { useFarmStore } from '@/store/useFarmStore'
+import { isBovineActive } from '@/domain/bovine'
+import { BOVINE_STATUS_LABEL } from '@/utils/labels'
 import { useAccess } from '@/hooks/useAccess'
 import { formatWeight } from '@/utils/format'
 import { cn } from '@/utils/cn'
@@ -25,7 +27,7 @@ export default function BovineList() {
     const q = search.trim().toLowerCase()
     return bovines
       .filter((b) => !b.propertyId || b.propertyId === farm?.id)
-      .filter((b) => (showInactive ? true : b.active !== false))
+      .filter((b) => (showInactive ? true : isBovineActive(b)))
       .filter((b) =>
         !q ||
         b.name.toLowerCase().includes(q) ||
@@ -59,7 +61,8 @@ export default function BovineList() {
       ) : (
         <div className="flex flex-col gap-2">
           {filtered.map((b) => {
-            const inactive = b.active === false
+            const inactive = !isBovineActive(b)
+            const badge = b.active === false ? 'Removido' : b.status !== 'ativo' ? BOVINE_STATUS_LABEL[b.status] : null
             return (
               <motion.button
                 key={b.id}
@@ -78,7 +81,7 @@ export default function BovineList() {
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center gap-2">
                     <span className="text-body font-medium text-gray-900 truncate">{b.name}</span>
-                    {inactive && <Badge variant="neutral" size="sm">Inativo</Badge>}
+                    {badge && <Badge variant="neutral" size="sm">{badge}</Badge>}
                   </div>
                   <p className="text-caption text-gray-400 truncate">
                     {b.earTag ? `${b.earTag} · ` : ''}{b.breed}

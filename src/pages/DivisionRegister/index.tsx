@@ -10,6 +10,7 @@ import Input from '@/components/ui/Input.tsx'
 import Select from '@/components/ui/Select.tsx'
 import type { SelectOption } from '@/components/ui/Select.tsx'
 import type { Division, DivisionType } from '@/types/domain'
+import { todayISO } from '@/utils/dates'
 
 interface Fields {
   name: string
@@ -56,7 +57,7 @@ export default function DivisionRegister() {
   const toast       = useToast()
   const { can }     = useAccess()
 
-  const today = new Date().toISOString().split('T')[0]
+  const today = todayISO()
 
   const [saving, setSaving] = useState(false)
   const [touched, setTouched] = useState<Partial<Record<FieldKey, boolean>>>({})

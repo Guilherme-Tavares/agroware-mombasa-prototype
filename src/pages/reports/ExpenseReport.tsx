@@ -9,6 +9,7 @@ import ReportScreen, { ReportFilters, ReportKpi } from '@/components/report/Repo
 import Select from '@/components/ui/Select.tsx'
 import Input from '@/components/ui/Input.tsx'
 import Badge from '@/components/ui/Badge.tsx'
+import { todayISO } from '@/utils/dates'
 
 function startOfYear(): string {
   return `${new Date().getFullYear()}-01-01`
@@ -19,7 +20,7 @@ export default function ExpenseReport() {
   const expenses   = useFarmStore((s) => s.expenses)
   const categories = useFarmStore((s) => s.expenseCategories)
 
-  const today = new Date().toISOString().split('T')[0]
+  const today = todayISO()
   const [from, setFrom]   = useState(startOfYear())
   const [to, setTo]       = useState(today)
   const [group, setGroup] = useState('')

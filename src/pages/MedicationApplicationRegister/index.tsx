@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { Syringe, AlertTriangle } from 'lucide-react'
 
 import { useFarmStore } from '@/store/useFarmStore'
+import { isBovineActive } from '@/domain/bovine'
 import { useAccess } from '@/hooks/useAccess'
 import { useToast } from '@/hooks/useToast'
 import FormScreen, { FormSection } from '@/components/form/FormScreen.tsx'
@@ -10,6 +11,7 @@ import Input from '@/components/ui/Input.tsx'
 import Select from '@/components/ui/Select.tsx'
 import type { SelectOption } from '@/components/ui/Select.tsx'
 import type { MedicationApplication, DoseUnit } from '@/types/domain'
+import { todayISO } from '@/utils/dates'
 
 interface Fields {
   bovineId: string
@@ -37,7 +39,7 @@ export default function MedicationApplicationRegister() {
   const toast       = useToast()
   const { can }     = useAccess()
 
-  const today = new Date().toISOString().split('T')[0]
+  const today = todayISO()
   const [saving, setSaving] = useState(false)
   const [touched, setTouched] = useState<Partial<Record<FieldKey, boolean>>>({})
   const [submitAttempted, setSubmitAttempted] = useState(false)
@@ -62,7 +64,7 @@ export default function MedicationApplicationRegister() {
   const err = (k: FieldKey) => (touched[k] || submitAttempted ? errors[k] : undefined)
 
   const bovineOptions: SelectOption[] = bovines
-    .filter((b) => !b.propertyId || b.propertyId === farm?.id)
+    .filter((b) => (!b.propertyId || b.propertyId === farm?.id) && isBovineActive(b))
     .map((b) => ({ value: b.id, label: `${b.name}${b.earTag ? ` · ${b.earTag}` : ''}` }))
   const medOptions: SelectOption[] = medications
     .filter((m) => m.propertyId === farm?.id)

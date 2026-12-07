@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { TrendingUp } from 'lucide-react'
 
 import { useFarmStore } from '@/store/useFarmStore'
+import { passageGMD } from '@/domain/gmd'
 import { useAccess } from '@/hooks/useAccess'
 import { useToast } from '@/hooks/useToast'
 import { formatGMD } from '@/utils/format'
@@ -30,9 +31,7 @@ function daysBetween(start: string, end: string): number {
 }
 
 function gmdOf(f: Fields): number {
-  const d = Number(f.days)
-  const gain = Number(f.finalWeight) - Number(f.initialWeight)
-  return d > 0 && gain > 0 ? gain / d : 0
+  return passageGMD(Number(f.initialWeight), Number(f.finalWeight), Number(f.days))
 }
 
 export default function SeasonPassageRegister() {
@@ -95,7 +94,7 @@ export default function SeasonPassageRegister() {
         finalWeight: Number(fields.finalWeight),
         headCount: fields.headCount ? Number(fields.headCount) : undefined,
         days: Number(fields.days),
-        gmd: Number(gmd.toFixed(3)),
+        gmd,
         active: true,
         createdAt: now,
         updatedAt: now,

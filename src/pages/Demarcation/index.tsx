@@ -10,7 +10,7 @@ import { useToast } from '@/hooks/useToast'
 import type { Point } from '@/types/domain'
 import {
   polygonToPoints, shoelaceArea, polygonPerimeter, distance,
-} from '@/utils/geometry'
+} from '@/domain/geometry'
 import { formatArea } from '@/utils/format'
 import Button from '@/components/ui/Button.tsx'
 import Modal from '@/components/ui/Modal.tsx'

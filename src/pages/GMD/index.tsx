@@ -9,6 +9,7 @@ import { addDays, addMonths, differenceInCalendarDays, format, parseISO } from '
 import { ptBR } from 'date-fns/locale'
 
 import { useFarmStore } from '@/store/useFarmStore'
+import { isBovineActive } from '@/domain/bovine'
 import { useAccess } from '@/hooks/useAccess'
 import type { Weighing, HerdPurpose, SeasonType } from '@/types/domain'
 import Card from '@/components/ui/Card.tsx'
@@ -20,10 +21,10 @@ import AccessDenied from '@/components/ui/AccessDenied.tsx'
 import { cn } from '@/utils/cn'
 import { formatGMD, formatWeightLarge } from '@/utils/format'
 import {
-  buildMonthClimate, buildProjection, suggestHerdGMD, calculateGMD,
+  buildMonthClimate, buildProjection, suggestHerdGMD, gmdFromWeighings,
   DEFAULT_MONTHS, FALLBACK_GMD, FEED_CONSUMPTION_PCT, SEASON_COLOR, SEASON_LABEL,
   type FeedVariant, type ProjectionPoint,
-} from '@/utils/gmd'
+} from '@/domain/gmd'
 
 // ──────────────────────────────────────────────────────────────────────────────
 // Tela GMD — evolução/projeção de peso de um lote (rebanho ou bovino) ao longo de
@@ -52,13 +53,8 @@ function autoInterval(days: number): IntervalKey {
 
 /** GMD de um bovino a partir das pesagens; fallback por fase quando insuficiente. */
 function bovineGMD(weighings: Weighing[], fallback: number): number {
-  if (weighings.length < 2) return fallback
-  const sorted = [...weighings].sort((a, b) => a.date.localeCompare(b.date))
-  const first = sorted[0]
-  const last = sorted[sorted.length - 1]
-  const days = differenceInCalendarDays(parseISO(last.date), parseISO(first.date))
-  const g = calculateGMD(last.weightKg, first.weightKg, days)
-  return g > 0 ? g : fallback
+  const g = gmdFromWeighings(weighings)
+  return g != null && g > 0 ? g : fallback
 }
 
 const today = () => format(new Date(), 'yyyy-MM-dd')
@@ -89,7 +85,7 @@ export default function GMD() {
     [herds, farm],
   )
   const activeBovines = useMemo(
-    () => bovines.filter((b) => b.active !== false && (!b.propertyId || b.propertyId === farm?.id)),
+    () => bovines.filter((b) => isBovineActive(b) && (!b.propertyId || b.propertyId === farm?.id)),
     [bovines, farm],
   )
 
@@ -108,7 +104,7 @@ export default function GMD() {
     if (lotType === 'rebanho') {
       const h = activeHerds.find((x) => x.id === lotId)
       if (!h) return null
-      const members = bovines.filter((b) => b.herdId === h.id && b.active !== false)
+      const members = bovines.filter((b) => b.herdId === h.id && isBovineActive(b))
       const initialTotalWeight = members.reduce((s, b) => s + b.currentWeight, 0)
       const suggested = suggestHerdGMD(
         seasonPassages.filter((p) => p.herdId === h.id).map((p) => p.gmd),

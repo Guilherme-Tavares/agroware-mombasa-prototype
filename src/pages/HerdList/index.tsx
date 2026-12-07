@@ -4,6 +4,7 @@ import { motion } from 'framer-motion'
 import { CirclePile, ChevronRight } from 'lucide-react'
 
 import { useFarmStore } from '@/store/useFarmStore'
+import { isBovineActive } from '@/domain/bovine'
 import { useAccess } from '@/hooks/useAccess'
 import { cn } from '@/utils/cn'
 import ConsultScreen from '@/components/consult/ConsultScreen.tsx'
@@ -23,7 +24,7 @@ export default function HerdList() {
 
   const countByHerd = useMemo(() => {
     const map = new Map<string, number>()
-    bovines.filter((b) => b.active !== false).forEach((b) => {
+    bovines.filter((b) => isBovineActive(b)).forEach((b) => {
       if (b.herdId) map.set(b.herdId, (map.get(b.herdId) ?? 0) + 1)
     })
     return map

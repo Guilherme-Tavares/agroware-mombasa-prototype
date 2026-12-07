@@ -14,6 +14,7 @@ import Input from '@/components/ui/Input.tsx'
 import Select from '@/components/ui/Select.tsx'
 import EmptyState from '@/components/ui/EmptyState.tsx'
 import type { MedicationApplication, DoseUnit, SanitaryEvent } from '@/types/domain'
+import { todayISO } from '@/utils/dates'
 
 const DOSE_UNIT_OPTIONS = [
   { value: 'ml', label: 'ml' },
@@ -68,7 +69,7 @@ export default function SanitaryEventExecution() {
       id: crypto.randomUUID(),
       bovineId: doseEvent.bovineId as string,
       medicationId: doseEvent.medicationId as string,
-      appliedAt: `${new Date().toISOString().split('T')[0]}T00:00:00`,
+      appliedAt: `${todayISO()}T00:00:00`,
       dose: Number(dose),
       doseUnit: doseUnit as DoseUnit,
       active: true,

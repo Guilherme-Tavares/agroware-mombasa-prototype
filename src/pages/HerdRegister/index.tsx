@@ -10,6 +10,7 @@ import Select from '@/components/ui/Select.tsx'
 import Textarea from '@/components/ui/Textarea.tsx'
 import type { SelectOption } from '@/components/ui/Select.tsx'
 import type { HerdPurpose } from '@/types/domain'
+import { todayISO } from '@/utils/dates'
 
 interface Fields {
   name: string
@@ -45,7 +46,7 @@ export default function HerdRegister() {
   const toast    = useToast()
   const { can }  = useAccess()
 
-  const today = new Date().toISOString().split('T')[0]
+  const today = todayISO()
 
   const [saving, setSaving] = useState(false)
   const [touched, setTouched] = useState<Partial<Record<FieldKey, boolean>>>({})

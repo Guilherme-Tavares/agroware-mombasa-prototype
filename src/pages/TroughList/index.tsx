@@ -5,7 +5,7 @@ import { Droplets, ChevronRight } from 'lucide-react'
 
 import { useFarmStore } from '@/store/useFarmStore'
 import { useAccess } from '@/hooks/useAccess'
-import { calculateHPPercentage, getHPStatus } from '@/utils/hp-system'
+import { troughStatus } from '@/domain/feedTrough'
 import { cn } from '@/utils/cn'
 import ConsultScreen from '@/components/consult/ConsultScreen.tsx'
 import Badge from '@/components/ui/Badge.tsx'
@@ -62,8 +62,7 @@ export default function TroughList() {
         <div className="flex flex-col gap-2">
           {filtered.map((t) => {
             const inactive = t.active === false
-            const pct = calculateHPPercentage(t.currentAmount, t.capacity)
-            const status = getHPStatus(pct)
+            const { percentage: pct, level: status, remainingKg } = troughStatus(t, new Date())
             return (
               <motion.button
                 key={t.id}
@@ -83,7 +82,7 @@ export default function TroughList() {
                     {inactive && <Badge variant="neutral" size="sm">Inativo</Badge>}
                   </div>
                   <p className="text-caption text-gray-400 truncate">
-                    {divName(t.divisionId) ?? 'Sem divisão'} · {t.currentAmount}/{t.capacity} kg
+                    {divName(t.divisionId) ?? 'Sem divisão'} · {Math.round(remainingKg)}/{t.capacity} kg
                   </p>
                 </div>
                 <Badge variant={HP_VARIANT[status]} size="sm">{Math.round(pct)}%</Badge>

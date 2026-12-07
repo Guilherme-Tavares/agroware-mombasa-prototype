@@ -7,8 +7,8 @@ import * as L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
 
 import { useFarmStore } from '@/store/useFarmStore'
-import { calculateHPPercentage, getHPStatus } from '@/utils/hp-system'
-import { polygonsOverlap, pointInPolygon, snapToEdges, nearestPointOnPolygon } from '@/utils/geometry'
+import { troughLevel, troughStatus } from '@/domain/feedTrough'
+import { polygonsOverlap, pointInPolygon, snapToEdges, nearestPointOnPolygon } from '@/domain/geometry'
 import { TILE_SOURCES } from '@/lib/tiles'
 import OfflineTiles from './OfflineTiles.tsx'
 import type { GeoPoint, Point, Division } from '@/types/domain'
@@ -893,8 +893,8 @@ export default function RealFarmMap({
 
             {layers.troughs && feedTroughs.map((t) => {
               if (!t.geoPosition) return null
-              const pct    = calculateHPPercentage(t.currentAmount, t.capacity)
-              const status = getHPStatus(pct)
+              const pct    = troughStatus(t, new Date()).percentage
+              const status = troughLevel(pct)
               const isSel  = selected?.type === 'trough' && selected.id === t.id
               return (
                 <CircleMarker

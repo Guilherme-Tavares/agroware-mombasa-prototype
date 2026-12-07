@@ -4,7 +4,7 @@ import {
   motion, useMotionValue, useTransform, animate,
   useMotionValueEvent, AnimatePresence,
 } from 'framer-motion'
-import { format, parseISO, differenceInDays } from 'date-fns'
+import { format, parseISO } from 'date-fns'
 import { ptBR } from 'date-fns/locale'
 import {
   ChevronLeft, Droplets, Activity, Wheat, History,
@@ -16,15 +16,14 @@ import {
 } from 'recharts'
 
 import { useFarmStore } from '@/store/useFarmStore'
-import type { FeedTrough } from '@/types/domain'
-import {
-  calculateHPPercentage, calculateRemainingDays, calculateExhaustionDate, getHPStatus,
-} from '@/utils/hp-system'
+import type { FeedTrough, FeedTroughRefill } from '@/types/domain'
+import { fillPercentage, troughLevel, troughStatus } from '@/domain/feedTrough'
 import { formatDate } from '@/utils/format'
 import Button from '@/components/ui/Button.tsx'
 import Modal from '@/components/ui/Modal.tsx'
 import Badge from '@/components/ui/Badge.tsx'
 import Select from '@/components/ui/Select.tsx'
+import { todayISO } from '@/utils/dates'
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 
@@ -69,30 +68,26 @@ const MATERIAL_LABEL: Record<string, string> = {
 
 // ─── HP timeline ──────────────────────────────────────────────────────────────
 
-function buildHPTimeline(trough: FeedTrough): Array<{ label: string; hp: number }> {
-  const sorted = [...trough.refillHistory]
-    .sort((a, b) => parseISO(a.date).getTime() - parseISO(b.date).getTime())
+// Pontos do gráfico: em cada abastecimento, o nível que restava (gravado
+// pelo abastecimento seguinte) e o nível logo depois; por fim, o nível
+// estimado de hoje.
+function buildHPTimeline(trough: FeedTrough, refills: FeedTroughRefill[]): Array<{ label: string; hp: number }> {
+  const sorted = [...refills]
+    .sort((a, b) => a.date.localeCompare(b.date))
     .slice(-4)
 
   if (sorted.length === 0) {
-    return [{ label: 'Hoje', hp: Math.round(calculateHPPercentage(trough.currentAmount, trough.capacity)) }]
+    return [{ label: 'Hoje', hp: Math.round(troughStatus(trough, new Date()).percentage) }]
   }
 
   const points: Array<{ label: string; hp: number }> = []
 
   sorted.forEach((refill, i) => {
     const refillDate = parseISO(refill.date)
-    const hpAfter    = Math.round(Math.min(100, (refill.amount / trough.capacity) * 100))
+    const hpAfter    = Math.round(fillPercentage(refill.initialKg, trough.capacity))
 
-    // Low point just before this refill (computed from previous refill's depletion)
     if (i > 0) {
-      const prev        = sorted[i - 1]
-      const prevHpAfter = Math.min(100, (prev.amount / trough.capacity) * 100)
-      const days        = differenceInDays(refillDate, parseISO(prev.date))
-      const hpBefore    = Math.max(
-        0,
-        Math.round(prevHpAfter - (trough.consumptionRate / trough.capacity) * 100 * days),
-      )
+      const hpBefore = Math.round(fillPercentage(sorted[i - 1].remainingKg, trough.capacity))
       points.push({ label: format(refillDate, 'dd/MM', { locale: ptBR }), hp: hpBefore })
     }
 
@@ -103,7 +98,7 @@ function buildHPTimeline(trough: FeedTrough): Array<{ label: string; hp: number 
   // Current state
   points.push({
     label: 'Hoje',
-    hp:    Math.round(calculateHPPercentage(trough.currentAmount, trough.capacity)),
+    hp:    Math.round(troughStatus(trough, new Date()).percentage),
   })
 
   return points
@@ -146,17 +141,19 @@ function DataRow({ label, value, accent }: { label: string; value: React.ReactNo
 
 interface HPHeroProps {
   pct:             number
-  currentAmount:   number
+  remainingKg:     number
   capacity:        number
   consumptionRate: number
+  /** Dias até esgotar (Infinity sem taxa de consumo). */
+  days:            number
+  /** Previsão de esgotamento (RF77), AAAA-MM-DD. */
+  exhaustionDate:  string | null
   status:          'ok' | 'warning' | 'alert'
 }
 
-function HPHero({ pct, currentAmount, capacity, consumptionRate, status }: HPHeroProps) {
+function HPHero({ pct, remainingKg, capacity, consumptionRate, days, exhaustionDate, status }: HPHeroProps) {
+  const exhausted = exhaustionDate !== null && exhaustionDate <= format(new Date(), 'yyyy-MM-dd')
   const colors = HP_COLORS[status]
-  const days   = calculateRemainingDays(currentAmount, consumptionRate)
-  // Previsão de esgotamento (RF77): a data que os dias restantes representam.
-  const exhaustionDate = calculateExhaustionDate(currentAmount, consumptionRate)
 
   const motionPct = useMotionValue(pct)
   const barWidth  = useTransform(motionPct, (v) => `${Math.max(0, Math.min(100, v))}%`)
@@ -189,7 +186,7 @@ function HPHero({ pct, currentAmount, capacity, consumptionRate, status }: HPHer
         </motion.div>
 
         <div className="text-right pb-1.5">
-          <p className="font-data text-h2 text-gray-900 tabular-nums">{currentAmount} kg</p>
+          <p className="font-data text-h2 text-gray-900 tabular-nums">{Math.round(remainingKg)} kg</p>
           <p className="text-caption text-gray-400">de {capacity} kg</p>
         </div>
       </div>
@@ -275,7 +272,7 @@ function HPHero({ pct, currentAmount, capacity, consumptionRate, status }: HPHer
           <div className="flex items-center gap-1.5">
             <CalendarClock size={13} className="text-gray-400 shrink-0" />
             <span className="text-body text-gray-700">
-              esgota em <strong className="text-gray-900">{formatDate(exhaustionDate.toISOString())}</strong>
+              {exhausted ? 'esgotou em' : 'esgota em'} <strong className="text-gray-900">{formatDate(exhaustionDate)}</strong>
             </span>
           </div>
         )}
@@ -335,6 +332,7 @@ export default function FeedTroughDetail() {
   const feeds       = useFarmStore((s) => s.feeds)
   const divisions   = useFarmStore((s) => s.divisions)
   const doRefill    = useFarmStore((s) => s.refillFeedTrough)
+  const allRefills  = useFarmStore((s) => s.feedTroughRefills)
 
   const trough   = feedTroughs.find((t) => t.id === id)
   const feed     = feeds.find((f) => f.id === trough?.currentFeedId)
@@ -357,9 +355,16 @@ export default function FeedTroughDetail() {
     setRefillFeedId(trough.currentFeedId ?? (feeds[0]?.id ?? ''))
   }
 
+  // Mais recente primeiro.
+  const refills = useMemo(
+    () => allRefills
+      .filter((r) => r.troughId === id && r.active !== false)
+      .sort((a, b) => b.date.localeCompare(a.date) || (b.createdAt ?? '').localeCompare(a.createdAt ?? '')),
+    [allRefills, id],
+  )
   const timeline = useMemo(
-    () => (trough ? buildHPTimeline(trough) : []),
-    [trough],
+    () => (trough ? buildHPTimeline(trough, refills) : []),
+    [trough, refills],
   )
 
   // ── Not found ──
@@ -376,12 +381,13 @@ export default function FeedTroughDetail() {
   // Capture the narrowed reference so closures below see FeedTrough, not FeedTrough | undefined
   const t = trough
 
-  const pct    = calculateHPPercentage(t.currentAmount, t.capacity)
-  const status = getHPStatus(pct)
+  const current = troughStatus(t, new Date())
+  const pct    = current.percentage
+  const status = current.level
   const colors = HP_COLORS[status]
 
-  const previewPct    = Math.min(100, (refillAmount / t.capacity) * 100)
-  const previewStatus = getHPStatus(previewPct)
+  const previewPct    = fillPercentage(refillAmount, t.capacity)
+  const previewStatus = troughLevel(previewPct)
 
   const feedOptions = feeds.map((f) => ({ value: f.id, label: f.name }))
 
@@ -394,15 +400,12 @@ export default function FeedTroughDetail() {
   function handleConfirm() {
     setLoading(true)
     setTimeout(() => {
-      doRefill(
-        t.id,
-        {
-          date:   new Date().toISOString().split('T')[0],
-          amount: refillAmount,
-          feedId: refillFeedId,
-        },
-        refillAmount,
-      )
+      doRefill({
+        troughId: t.id,
+        feedId:   refillFeedId,
+        date:     todayISO(),
+        totalKg:  refillAmount,
+      })
       setLoading(false)
       setRefillOpen(false)
       setJustFilled(true)
@@ -472,9 +475,11 @@ export default function FeedTroughDetail() {
         </div>
         <HPHero
           pct={pct}
-          currentAmount={t.currentAmount}
+          remainingKg={current.remainingKg}
           capacity={t.capacity}
           consumptionRate={t.consumptionRate}
+          days={current.autonomyDays}
+          exhaustionDate={current.exhaustionDate}
           status={status}
         />
       </motion.div>
@@ -540,20 +545,20 @@ export default function FeedTroughDetail() {
       )}
 
       {/* ── Refill history ────────────────────────────────────────────── */}
-      {t.refillHistory.length > 0 && (
+      {refills.length > 0 && (
         <SectionCard delay={0.18}>
           <SectionHeader
             icon={<History size={14} />}
-            title={`Histórico de abastecimentos (${t.refillHistory.length})`}
+            title={`Histórico de abastecimentos (${refills.length})`}
           />
           <div className="flex flex-col divide-y divide-gray-50">
-            {t.refillHistory.map((r, i) => {
+            {refills.map((r, i) => {
               const f       = feeds.find((x) => x.id === r.feedId)
-              const hpAfter = Math.round(Math.min(100, (r.amount / t.capacity) * 100))
+              const hpAfter = Math.round(fillPercentage(r.initialKg, t.capacity))
               const isLatest = i === 0
               return (
                 <div
-                  key={i}
+                  key={r.id}
                   className="flex items-center justify-between gap-3 py-3 first:pt-0 last:pb-0"
                 >
                   <div className="flex items-center gap-3 min-w-0">
@@ -565,12 +570,12 @@ export default function FeedTroughDetail() {
                       <Package size={14} className={isLatest ? 'text-primary' : 'text-gray-400'} />
                     </div>
                     <div className="min-w-0">
-                      <p className="text-body text-gray-900 truncate">{f?.name ?? r.feedId}</p>
+                      <p className="text-body text-gray-900 truncate">{f?.name ?? 'Alimento'}</p>
                       <p className="text-caption text-gray-400">{formatDate(r.date)}</p>
                     </div>
                   </div>
                   <div className="text-right shrink-0">
-                    <p className="font-data text-body text-gray-900 tabular-nums">{r.amount} kg</p>
+                    <p className="font-data text-body text-gray-900 tabular-nums">{r.initialKg} kg</p>
                     <p className="text-caption text-ok tabular-nums">→ {hpAfter}%</p>
                   </div>
                 </div>
@@ -602,14 +607,14 @@ export default function FeedTroughDetail() {
         isOpen={refillOpen}
         onClose={() => !loading && setRefillOpen(false)}
         title={`Abastecer Cocho ${t.identifier}`}
-        description={`Capacidade: ${t.capacity} kg · Atual: ${t.currentAmount} kg`}
+        description={`Capacidade: ${t.capacity} kg · Estimado hoje: ${Math.round(current.remainingKg)} kg`}
       >
         <div className="space-y-5">
 
           {/* Slider + amount */}
           <div>
             <div className="flex items-center justify-between mb-2">
-              <span className="text-caption font-medium text-gray-600">Quantidade a colocar (kg)</span>
+              <span className="text-caption font-medium text-gray-600">Encher até (kg)</span>
               <button
                 type="button"
                 onClick={() => setRefillAmount(t.capacity)}

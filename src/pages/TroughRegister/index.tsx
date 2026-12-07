@@ -4,12 +4,14 @@ import { useNavigate, useParams } from 'react-router-dom'
 import { useFarmStore } from '@/store/useFarmStore'
 import { useAccess } from '@/hooks/useAccess'
 import { useToast } from '@/hooks/useToast'
-import { polygonCentroid, geoCentroid } from '@/utils/geometry'
+import { polygonCentroid, geoCentroid } from '@/domain/geometry'
+import { troughStatus } from '@/domain/feedTrough'
 import FormScreen, { FormSection } from '@/components/form/FormScreen.tsx'
 import Input from '@/components/ui/Input.tsx'
 import Select from '@/components/ui/Select.tsx'
 import type { SelectOption } from '@/components/ui/Select.tsx'
 import type { TroughMaterial } from '@/types/domain'
+import { todayISO } from '@/utils/dates'
 
 interface Fields {
   divisionId: string
@@ -42,7 +44,7 @@ export default function TroughRegister() {
   const toast     = useToast()
   const { can }   = useAccess()
 
-  const today = new Date().toISOString().split('T')[0]
+  const today = todayISO()
 
   const [saving, setSaving] = useState(false)
   const [touched, setTouched] = useState<Partial<Record<FieldKey, boolean>>>({})
@@ -53,7 +55,8 @@ export default function TroughRegister() {
     material: existing?.material ?? 'concreto',
     capacity: existing?.capacity != null ? String(existing.capacity) : '',
     consumptionRate: existing?.consumptionRate != null ? String(existing.consumptionRate) : '',
-    currentAmount: existing?.currentAmount != null ? String(existing.currentAmount) : '0',
+    // Na edição, o nível de hoje (estimado pelo consumo desde o último abastecimento).
+    currentAmount: existing ? String(Math.round(troughStatus(existing, new Date()).remainingKg)) : '0',
     currentFeedId: existing?.currentFeedId ?? '',
   })
 
@@ -91,18 +94,25 @@ export default function TroughRegister() {
       const now = new Date().toISOString()
       const division = divisions.find((d) => d.id === fields.divisionId)
       const currentAmount = fields.currentAmount ? Number(fields.currentAmount) : 0
+      // Mudar o nível na edição é um ajuste: vale a partir de hoje.
+      const levelAdjusted = !existing
+        || currentAmount !== Math.round(troughStatus(existing, new Date()).remainingKg)
       const common = {
         divisionId: fields.divisionId,
         identifier: fields.identifier.trim(),
         capacity: Number(fields.capacity),
         material: fields.material as TroughMaterial,
-        currentAmount,
+        ...(levelAdjusted ? { currentAmount } : {}),
         currentFeedId: fields.currentFeedId || undefined,
         consumptionRate: fields.consumptionRate ? Number(fields.consumptionRate) : 0,
       }
 
       if (isEdit && id) {
-        updateFeedTrough(id, { ...common, updatedAt: now })
+        updateFeedTrough(id, {
+          ...common,
+          ...(levelAdjusted ? { lastRefillDate: today } : {}),
+          updatedAt: now,
+        })
         toast.success('Cocho atualizado com sucesso')
       } else {
         // Posiciona o cocho no centroide da divisão (relativo e, se houver, geo).
@@ -117,8 +127,8 @@ export default function TroughRegister() {
           ...common,
           position,
           geoPosition,
+          currentAmount,
           lastRefillDate: currentAmount > 0 ? today : '',
-          refillHistory: [],
           active: true,
           createdAt: now,
           updatedAt: now,

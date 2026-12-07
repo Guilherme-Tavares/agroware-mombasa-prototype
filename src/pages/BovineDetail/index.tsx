@@ -5,6 +5,7 @@ import { ChevronLeft, CircleSmall, Pencil, Trash2, RotateCcw, Scale } from 'luci
 import type { ReactNode } from 'react'
 
 import { useFarmStore } from '@/store/useFarmStore'
+import { BOVINE_STATUS_LABEL } from '@/utils/labels'
 import { useAccess } from '@/hooks/useAccess'
 import { useToast } from '@/hooks/useToast'
 import { formatWeight, formatDate, formatAge } from '@/utils/format'
@@ -62,7 +63,10 @@ export default function BovineDetail() {
     )
   }
 
+  // Removido = exclusão lógica (pode restaurar). Vendido, óbito ou
+  // transferido = saiu da propriedade; o registro fica só para consulta.
   const inactive = bovine.active === false
+  const departed = bovine.status !== 'ativo'
   const herd = bovine.herdId ? herds.find((h) => h.id === bovine.herdId) : undefined
 
   function handleRemove() {
@@ -97,7 +101,9 @@ export default function BovineDetail() {
           <h1 className="text-title font-bold text-gray-900 truncate">{bovine.name}</h1>
           <p className="text-caption text-gray-400">{bovine.earTag ?? 'Sem brinco'}</p>
         </div>
-        {inactive && <Badge variant="neutral">Inativo</Badge>}
+        {inactive
+          ? <Badge variant="neutral">Removido</Badge>
+          : departed && <Badge variant="neutral">{BOVINE_STATUS_LABEL[bovine.status]}{bovine.exitDate ? ` em ${formatDate(bovine.exitDate)}` : ''}</Badge>}
       </div>
 
       {/* Card principal */}
@@ -145,7 +151,7 @@ export default function BovineDetail() {
       </div>
 
       {/* Ações */}
-      {can.writeHusbandry && (
+      {can.writeHusbandry && !(departed && !inactive) && (
         <div className="mt-6 flex gap-3 pb-4">
           {inactive ? (
             <Button variant="secondary" icon={<RotateCcw size={15} />} onClick={handleRestore} fullWidth>

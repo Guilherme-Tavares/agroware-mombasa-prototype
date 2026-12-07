@@ -9,7 +9,7 @@ import { useAccess } from '@/hooks/useAccess'
 import { useToast } from '@/hooks/useToast'
 import { formatDate } from '@/utils/format'
 import { TROUGH_MATERIAL_LABEL } from '@/utils/labels'
-import { calculateHPPercentage, getHPStatus, calculateRemainingDays } from '@/utils/hp-system'
+import { troughStatus } from '@/domain/feedTrough'
 import Button from '@/components/ui/Button.tsx'
 import Badge from '@/components/ui/Badge.tsx'
 import Modal from '@/components/ui/Modal.tsx'
@@ -37,6 +37,7 @@ export default function TroughDetail() {
   const trough    = useFarmStore((s) => s.feedTroughs.find((t) => t.id === id))
   const divisions = useFarmStore((s) => s.divisions)
   const feeds     = useFarmStore((s) => s.feeds)
+  const allRefills = useFarmStore((s) => s.feedTroughRefills)
   const updateFeedTrough = useFarmStore((s) => s.updateFeedTrough)
 
   const [confirmRemove, setConfirmRemove] = useState(false)
@@ -55,11 +56,13 @@ export default function TroughDetail() {
   }
 
   const inactive = trough.active === false
+  const refills = allRefills
+    .filter((r) => r.troughId === trough.id && r.active !== false)
+    .sort((a, b) => b.date.localeCompare(a.date))
   const division = divisions.find((d) => d.id === trough.divisionId)
   const feedName = trough.currentFeedId ? feeds.find((f) => f.id === trough.currentFeedId)?.name : undefined
-  const pct = calculateHPPercentage(trough.currentAmount, trough.capacity)
-  const status = getHPStatus(pct)
-  const days = trough.consumptionRate > 0 ? calculateRemainingDays(trough.currentAmount, trough.consumptionRate) : null
+  const { percentage: pct, level: status, remainingKg, autonomyDays } = troughStatus(trough, new Date())
+  const days = Number.isFinite(autonomyDays) ? autonomyDays : null
 
   function handleRemove() {
     updateFeedTrough(trough!.id, { active: false, updatedAt: new Date().toISOString() })
@@ -95,7 +98,7 @@ export default function TroughDetail() {
 
       <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5">
         <DataRow label="Nível" value={<Badge variant={HP_VARIANT[status]} size="sm">{Math.round(pct)}%</Badge>} />
-        <DataRow label="Conteúdo" value={<span className="font-data tabular-nums">{trough.currentAmount} / {trough.capacity} kg</span>} />
+        <DataRow label="Conteúdo" value={<span className="font-data tabular-nums">{Math.round(remainingKg)} / {trough.capacity} kg</span>} />
         <DataRow label="Alimento atual" value={feedName ?? '—'} />
         <DataRow label="Consumo" value={`${trough.consumptionRate} kg/dia`} />
         {days != null && <DataRow label="Dias restantes" value={`~${days} dias`} />}
@@ -116,15 +119,15 @@ export default function TroughDetail() {
       {/* Histórico de abastecimentos */}
       <div className="mt-4 bg-white rounded-2xl border border-gray-100 shadow-sm p-5">
         <p className="text-[11px] font-semibold uppercase tracking-widest text-gray-400 mb-3">Histórico de abastecimentos</p>
-        {trough.refillHistory.length === 0 ? (
+        {refills.length === 0 ? (
           <p className="text-caption text-gray-400">Nenhum abastecimento registrado.</p>
         ) : (
           <div className="flex flex-col">
-            {trough.refillHistory.map((r, i) => (
-              <div key={i} className="flex items-center gap-3 py-2 border-b border-gray-100 last:border-0">
+            {refills.map((r) => (
+              <div key={r.id} className="flex items-center gap-3 py-2 border-b border-gray-100 last:border-0">
                 <Droplets size={14} className="text-gray-300 shrink-0" />
                 <span className="text-caption text-gray-500 w-24 shrink-0">{formatDate(r.date)}</span>
-                <span className="font-data text-caption text-gray-900 tabular-nums flex-1">{r.amount} kg</span>
+                <span className="font-data text-caption text-gray-900 tabular-nums flex-1">{r.initialKg} kg</span>
                 <span className="text-caption text-gray-400 truncate">{feeds.find((f) => f.id === r.feedId)?.name ?? ''}</span>
               </div>
             ))}

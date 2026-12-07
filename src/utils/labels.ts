@@ -49,7 +49,21 @@ export const EXPENSE_GROUP_LABEL: Record<string, string> = {
   insumo_sanitario: 'Insumo sanitário',
   infraestrutura: 'Infraestrutura',
   servico: 'Serviço',
+  aquisicao_animal: 'Aquisição de animais',
   outro: 'Outro',
+}
+
+export const BOVINE_STATUS_LABEL: Record<string, string> = {
+  ativo: 'Ativo',
+  vendido: 'Vendido',
+  obito: 'Óbito',
+  transferido: 'Transferido',
+}
+
+export const SALE_STATUS_LABEL: Record<string, string> = {
+  rascunho: 'Rascunho',
+  confirmada: 'Confirmada',
+  cancelada: 'Cancelada',
 }
 
 export const SANITARY_STATUS_LABEL: Record<string, string> = {

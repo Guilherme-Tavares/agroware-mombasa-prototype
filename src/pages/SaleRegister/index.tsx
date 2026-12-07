@@ -5,14 +5,14 @@ import { AlertTriangle } from 'lucide-react'
 import { useFarmStore } from '@/store/useFarmStore'
 import { useAccess } from '@/hooks/useAccess'
 import { useToast } from '@/hooks/useToast'
-import { formatWeight, formatArrobas, formatCurrency } from '@/utils/format'
+import { formatWeight, formatArrobas, formatCurrency, formatDate } from '@/utils/format'
+import { computeSaleTotals } from '@/domain/sale'
+import { withdrawalUntil } from '@/domain/withdrawal'
 import FormScreen, { FormSection } from '@/components/form/FormScreen.tsx'
 import Input from '@/components/ui/Input.tsx'
 import Select from '@/components/ui/Select.tsx'
 import type { SelectOption } from '@/components/ui/Select.tsx'
-import type { Sale } from '@/types/domain'
-
-const KG_PER_ARROBA = 30
+import { todayISO } from '@/utils/dates'
 
 interface Fields {
   saleLotId: string
@@ -29,11 +29,13 @@ export default function SaleRegister() {
   const bovines    = useFarmStore((s) => s.bovines)
   const saleLots   = useFarmStore((s) => s.saleLots)
   const saleLotBovines = useFarmStore((s) => s.saleLotBovines)
-  const registerSale = useFarmStore((s) => s.registerSale)
+  const clients    = useFarmStore((s) => s.clients)
+  const applications = useFarmStore((s) => s.medicationApplications)
+  const registerLotSale = useFarmStore((s) => s.registerLotSale)
   const toast      = useToast()
   const { can }    = useAccess()
 
-  const today = new Date().toISOString().split('T')[0]
+  const today = todayISO()
   const [saving, setSaving] = useState(false)
   const [touched, setTouched] = useState<Partial<Record<FieldKey, boolean>>>({})
   const [submitAttempted, setSubmitAttempted] = useState(false)
@@ -52,13 +54,23 @@ export default function SaleRegister() {
     return bovines.filter((b) => ids.has(b.id))
   }, [fields.saleLotId, saleLotBovines, bovines])
 
-  const totalWeight = lotBovines.reduce((s, b) => s + b.currentWeight, 0)
-  const totalArrobas = totalWeight / KG_PER_ARROBA
-  const totalValue = totalArrobas * (Number(fields.pricePerArroba) || 0)
+  const totals = computeSaleTotals(
+    lotBovines.map((b) => ({ bovineId: b.id, weightKg: b.currentWeight })),
+    Number(fields.pricePerArroba) || 0,
+  )
+  const { totalWeightKg: totalWeight, totalArrobas, totalValue } = totals
+
+  // Alerta de carência (não bloqueia a venda).
+  const inWithdrawal = lotBovines
+    .map((b) => ({ bovine: b, until: fields.date ? withdrawalUntil(applications, b.id, fields.date) : undefined }))
+    .filter((x) => x.until)
+
+  const clientNames = clients.filter((c) => c.propertyId === farm?.id && c.active !== false).map((c) => c.name)
 
   function validate(f: Fields): Partial<Record<FieldKey, string>> {
     const e: Partial<Record<FieldKey, string>> = {}
     if (!f.saleLotId) e.saleLotId = 'Lote é obrigatório'
+    if (!f.buyer.trim()) e.buyer = 'Cliente é obrigatório'
     if (!f.date) e.date = 'Data é obrigatória'
     if (!f.pricePerArroba || Number(f.pricePerArroba) <= 0) e.pricePerArroba = 'Preço da arroba inválido'
     return e
@@ -77,23 +89,18 @@ export default function SaleRegister() {
     if (errorCount > 0) return
     setSaving(true)
     setTimeout(() => {
-      const now = new Date().toISOString()
-      const sale: Sale = {
-        id: crypto.randomUUID(),
-        propertyId: farm?.id ?? '',
+      const result = registerLotSale({
         saleLotId: fields.saleLotId,
-        buyer: fields.buyer.trim() || undefined,
+        clientName: fields.buyer,
         date: fields.date,
-        totalWeightKg: Number(totalWeight.toFixed(1)),
         pricePerArroba: Number(fields.pricePerArroba),
-        totalValue: Number(totalValue.toFixed(2)),
-        active: true,
-        createdAt: now,
-        updatedAt: now,
-      }
-      registerSale(sale)
-      toast.success(`Venda registrada · ${formatCurrency(sale.totalValue ?? 0)}`)
+      })
       setSaving(false)
+      if (!result.ok) {
+        toast.error(result.errors[0])
+        return
+      }
+      toast.success(`Venda ${result.sale.code} registrada · ${formatCurrency(result.sale.totalValue ?? 0)}`)
       navigate(-1)
     }, 600)
   }
@@ -101,7 +108,7 @@ export default function SaleRegister() {
   return (
     <FormScreen
       title="Registrar venda"
-      subtitle="Vende um lote; os bovinos são inativados"
+      subtitle="Vende um lote; os bovinos passam a vendidos"
       submitLabel="Confirmar venda"
       onSubmit={handleSave}
       saving={saving}
@@ -140,11 +147,18 @@ export default function SaleRegister() {
 
       <FormSection title="Negociação">
         <Input
-          label="Comprador"
+          label="Cliente (comprador)"
+          required
+          list="sale-client-names"
           value={fields.buyer}
           onChange={(e) => set('buyer', e.target.value)}
-          helperText="Opcional"
+          onBlur={() => touch('buyer')}
+          error={err('buyer')}
+          helperText="Um nome já usado reaproveita o cadastro do cliente"
         />
+        <datalist id="sale-client-names">
+          {clientNames.map((n) => <option key={n} value={n} />)}
+        </datalist>
         <div className="grid grid-cols-2 gap-4">
           <Input
             label="Preço da arroba (R$)"
@@ -176,12 +190,23 @@ export default function SaleRegister() {
           </div>
         )}
 
+        {inWithdrawal.length > 0 && (
+          <div role="alert" className="flex items-start gap-2 px-3 py-2.5 rounded-xl bg-alert-bg text-alert-dark text-caption">
+            <AlertTriangle size={14} className="mt-0.5 shrink-0" />
+            <span>
+              Em carência na data da venda:{' '}
+              {inWithdrawal.map((x) => `${x.bovine.name} (até ${formatDate(x.until!)})`).join(', ')}.
+              A venda não é bloqueada; confira antes de enviar ao abate.
+            </span>
+          </div>
+        )}
+
         {fields.saleLotId && (
           <div className="flex items-start gap-2 px-3 py-2.5 rounded-xl bg-warning-bg text-warning-dark text-caption">
             <AlertTriangle size={14} className="mt-0.5 shrink-0" />
             <span>
-              Ao confirmar, os {lotBovines.length} bovino{lotBovines.length !== 1 ? 's' : ''} do lote serão
-              inativados e seus pertencimentos encerrados.
+              Ao confirmar, os {lotBovines.length} bovino{lotBovines.length !== 1 ? 's' : ''} do lote passam a
+              vendidos e saem do rebanho.
             </span>
           </div>
         )}

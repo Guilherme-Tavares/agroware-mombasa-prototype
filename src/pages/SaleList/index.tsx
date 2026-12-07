@@ -15,24 +15,29 @@ export default function SaleList() {
   const farm     = useFarmStore((s) => s.farm)
   const sales    = useFarmStore((s) => s.sales)
   const saleLots = useFarmStore((s) => s.saleLots)
+  const clients  = useFarmStore((s) => s.clients)
   const { can }  = useAccess()
 
   const [search, setSearch] = useState('')
   const [showInactive, setShowInactive] = useState(false)
 
-  const lotName = (id: string) => saleLots.find((l) => l.id === id)?.identifier ?? 'Lote'
+  const lotName = (id?: string) => (id ? saleLots.find((l) => l.id === id)?.identifier : undefined)
+  const clientName = (id: string) => clients.find((c) => c.id === id)?.name ?? 'Cliente'
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase()
     return sales
       .filter((s) => s.propertyId === farm?.id)
       .filter((s) => (showInactive ? true : s.active !== false))
-      .filter((s) => !q || (s.buyer?.toLowerCase().includes(q) ?? false) || lotName(s.saleLotId).toLowerCase().includes(q))
+      .filter((s) => !q
+        || s.code.toLowerCase().includes(q)
+        || clientName(s.clientId).toLowerCase().includes(q)
+        || (lotName(s.saleLotId)?.toLowerCase().includes(q) ?? false))
       .sort((a, b) => b.date.localeCompare(a.date))
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sales, farm, showInactive, search])
 
-  const total = filtered.filter((s) => s.active !== false).reduce((sum, s) => sum + (s.totalValue ?? 0), 0)
+  const total = filtered.filter((s) => s.active !== false && s.status === 'confirmada').reduce((sum, s) => sum + (s.totalValue ?? 0), 0)
 
   // Financeiro é exclusivo do produtor (escopo §6.2): a leitura também, não
   // apenas o lançamento.
@@ -73,8 +78,10 @@ export default function SaleList() {
                 <Tag size={18} className="text-gray-400" />
               </span>
               <div className="flex-1 min-w-0">
-                <p className="text-body font-medium text-gray-900 truncate">{s.buyer || lotName(s.saleLotId)}</p>
-                <p className="text-caption text-gray-400 truncate">{lotName(s.saleLotId)} · {formatDate(s.date)}</p>
+                <p className="text-body font-medium text-gray-900 truncate">{clientName(s.clientId)}</p>
+                <p className="text-caption text-gray-400 truncate">
+                  {s.code}{lotName(s.saleLotId) ? ` · ${lotName(s.saleLotId)}` : ''} · {formatDate(s.date)}
+                </p>
               </div>
               <span className="font-data text-caption text-gray-900 tabular-nums shrink-0">{formatCurrency(s.totalValue ?? 0)}</span>
               <ChevronRight size={16} className="text-gray-300 shrink-0" />

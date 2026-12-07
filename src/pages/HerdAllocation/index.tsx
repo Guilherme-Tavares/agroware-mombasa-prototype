@@ -4,6 +4,7 @@ import { motion, AnimatePresence } from 'framer-motion'
 import { ChevronLeft, ArrowRight, AlertTriangle, GripVertical, X } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { useFarmStore } from '@/store/useFarmStore'
+import { isBovineActive } from '@/domain/bovine'
 import { useAccess } from '@/hooks/useAccess'
 import { useToast } from '@/hooks/useToast'
 import Button from '@/components/ui/Button'
@@ -11,11 +12,13 @@ import Badge from '@/components/ui/Badge'
 import Modal from '@/components/ui/Modal'
 import {
   calculateStockingRate,
-  getIdealStockingRate,
+  supportCapacity,
+  weightToUA,
   getStockingStatus,
-} from '@/utils/stocking-rate'
+} from '@/domain/stocking'
 import { formatArea, formatWeight, formatStockingRate } from '@/utils/format'
 import { cn } from '@/utils/cn'
+import { todayISO } from '@/utils/dates'
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -26,12 +29,6 @@ interface Pending {
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
-function toForageType(name: string): 'mombaca' | 'brachiaria' | 'other' {
-  const n = name.toLowerCase()
-  if (n.includes('mombaça') || n.includes('mombaca')) return 'mombaca'
-  if (n.includes('brachiaria') || n.includes('urochloa')) return 'brachiaria'
-  return 'other'
-}
 
 // ─── Sub-components ───────────────────────────────────────────────────────────
 
@@ -81,7 +78,7 @@ export default function HerdAllocation() {
   // Refs for drop-zone hit testing (Map keeps div.id → HTMLElement)
   const divRefs = useRef<Map<string, HTMLDivElement>>(new Map())
 
-  const today = new Date().toISOString().split('T')[0]
+  const today = todayISO()
 
   // ── Derived helpers ──────────────────────────────────────────────────────
 
@@ -94,7 +91,7 @@ export default function HerdAllocation() {
   }
 
   function herdStats(herdId: string) {
-    const inHerd = bovines.filter((b) => b.herdId === herdId && b.active !== false)
+    const inHerd = bovines.filter((b) => b.herdId === herdId && isBovineActive(b))
     const headCount = inHerd.length
     const avgWeight = headCount > 0
       ? inHerd.reduce((s, b) => s + b.currentWeight, 0) / headCount
@@ -148,10 +145,10 @@ export default function HerdAllocation() {
   const { headCount: pHead, avgWeight: pAvg } = pending
     ? herdStats(pending.herdId)
     : { headCount: 0, avgWeight: 0 }
-  const pTotalUA   = (pHead * pAvg) / 450
-  const pRate      = pendingDiv && pendingDiv.area > 0 ? pTotalUA / pendingDiv.area : 0
+  const pTotalUA   = pHead * weightToUA(pAvg)
+  const pRate      = pendingDiv ? calculateStockingRate(pHead, pAvg, pendingDiv.area) : 0
   const pForage    = forages.find((f) => f.id === pendingDiv?.forageId)
-  const pIdeal     = getIdealStockingRate(pForage ? toForageType(pForage.name) : 'other')
+  const pIdeal     = pendingDiv ? supportCapacity(pendingDiv, pForage?.name) : 0
   const pStatus    = getStockingStatus(pRate, pIdeal)
   const pPrevDiv   = (() => {
     if (!pending) return null
@@ -310,7 +307,7 @@ export default function HerdAllocation() {
                 ? calculateStockingRate(headCount, avgWeight, div.area)
                 : 0
               const forage = forages.find((f) => f.id === div.forageId)
-              const ideal  = getIdealStockingRate(forage ? toForageType(forage.name) : 'other')
+              const ideal  = supportCapacity(div, forage?.name)
               const status = allocHerd ? getStockingStatus(rate, ideal) : null
               const isJustConfirmed = justConfirmedDivId === div.id
 

@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { ArrowRight, AlertTriangle } from 'lucide-react'
 
 import { useFarmStore } from '@/store/useFarmStore'
+import { isBovineActive } from '@/domain/bovine'
 import { useAccess } from '@/hooks/useAccess'
 import { useToast } from '@/hooks/useToast'
 import FormScreen, { FormSection } from '@/components/form/FormScreen.tsx'
@@ -11,6 +12,7 @@ import Select from '@/components/ui/Select.tsx'
 import Textarea from '@/components/ui/Textarea.tsx'
 import type { SelectOption } from '@/components/ui/Select.tsx'
 import type { BovineTransfer } from '@/types/domain'
+import { todayISO } from '@/utils/dates'
 
 interface Fields {
   bovineId: string
@@ -33,7 +35,7 @@ export default function BovineTransferRegister() {
   const toast            = useToast()
   const { can }          = useAccess()
 
-  const today = new Date().toISOString().split('T')[0]
+  const today = todayISO()
   const [saving, setSaving] = useState(false)
   const [touched, setTouched] = useState<Partial<Record<FieldKey, boolean>>>({})
   const [submitAttempted, setSubmitAttempted] = useState(false)
@@ -59,7 +61,7 @@ export default function BovineTransferRegister() {
   const bovineHerd = bovine?.herdId ? herds.find((h) => h.id === bovine.herdId) : undefined
 
   const bovineOptions: SelectOption[] = bovines
-    .filter((b) => !b.propertyId || b.propertyId === activePropertyId)
+    .filter((b) => (!b.propertyId || b.propertyId === activePropertyId) && isBovineActive(b))
     .map((b) => ({ value: b.id, label: `${b.name}${b.earTag ? ` · ${b.earTag}` : ''}` }))
   const destinationOptions: SelectOption[] = farms
     .filter((f) => f.id !== activePropertyId)

@@ -26,10 +26,11 @@ import Button from '@/components/ui/Button.tsx'
 import {
   formatArea, formatGMD,
 } from '@/utils/format.ts'
-import { calculateHPPercentage } from '@/utils/hp-system.ts'
-import { polygonsOverlap, polygonContains } from '@/utils/geometry.ts'
-import { countActiveHeads } from '@/utils/herd.ts'
-import { polyToGeo, polyToViewbox, pointToGeo, pointToViewbox } from '@/utils/projection.ts'
+import { troughStatus } from '@/domain/feedTrough'
+import { averageGMDByHeads } from '@/domain/gmd'
+import { polygonsOverlap, polygonContains } from '@/domain/geometry'
+import { countActiveHeads } from '@/domain/bovine'
+import { polyToGeo, polyToViewbox, pointToGeo, pointToViewbox } from '@/domain/projection'
 import type { Point, GeoPoint } from '@/types/domain'
 
 // Converts a GeoPoint to a flat Point so geometry helpers (pointInPolygon,
@@ -38,6 +39,7 @@ function geoToPoint(g: GeoPoint): Point { return { x: g.lng, y: g.lat } }
 
 // lazy imports
 import { lazy, Suspense } from 'react'
+import { todayISO } from '@/utils/dates'
 const MapAddPanel = lazy(() => import('@/components/map/MapAddPanel.tsx'))
 
 // ─── KPI pill ─────────────────────────────────────────────────────────────────
@@ -148,12 +150,14 @@ export default function MapPage() {
 
   // ── KPIs ─────────────────────────────────────────────────────────────────
   const totalHead = bovines.length
-  const avgGMD    = useMemo(() => {
-    if (seasonPassages.length === 0) return 0
-    return seasonPassages.reduce((s, sp) => s + sp.gmd, 0) / seasonPassages.length
-  }, [seasonPassages])
+  // Passagens só dos rebanhos desta propriedade, média ponderada por cabeças.
+  const farmPassages = useMemo(() => {
+    const herdIds = new Set(herds.filter((h) => h.farmId === farm?.id).map((h) => h.id))
+    return seasonPassages.filter((sp) => herdIds.has(sp.herdId))
+  }, [seasonPassages, herds, farm])
+  const avgGMD = averageGMDByHeads(farmPassages)
   const criticalTroughs = useMemo(
-    () => feedTroughs.filter((t) => calculateHPPercentage(t.currentAmount, t.capacity) <= 20).length,
+    () => feedTroughs.filter((t) => troughStatus(t, new Date()).level === 'alert').length,
     [feedTroughs],
   )
 
@@ -395,7 +399,7 @@ export default function MapPage() {
           id:         crypto.randomUUID(),
           herdId:     elementId,
           divisionId,
-          startDate:  new Date().toISOString().split('T')[0],
+          startDate:  todayISO(),
           headCount:  countActiveHeads(bovines, elementId),
           active:     true,
           createdAt:  new Date().toISOString(),
@@ -407,7 +411,7 @@ export default function MapPage() {
           id:         crypto.randomUUID(),
           herdId:     elementId,
           divisionId,
-          startDate:  new Date().toISOString().split('T')[0],
+          startDate:  todayISO(),
           headCount:  countActiveHeads(bovines, elementId),
           active:     true,
           createdAt:  new Date().toISOString(),
@@ -441,7 +445,7 @@ export default function MapPage() {
           id:        crypto.randomUUID(),
           herdId:    elementId,
           divisionId,
-          startDate: new Date().toISOString().split('T')[0],
+          startDate: todayISO(),
           headCount: countActiveHeads(bovines, elementId),
           active:    true,
           createdAt: new Date().toISOString(),
@@ -452,7 +456,7 @@ export default function MapPage() {
           id:        crypto.randomUUID(),
           herdId:    elementId,
           divisionId,
-          startDate: new Date().toISOString().split('T')[0],
+          startDate: todayISO(),
           headCount: countActiveHeads(bovines, elementId),
           active:    true,
           createdAt: new Date().toISOString(),
@@ -534,7 +538,7 @@ export default function MapPage() {
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <KPIPill icon={<Beef size={14} />}          label="Cabeças"  value={totalHead.toString()} />
-          <KPIPill icon={<TrendingUp size={14} />}    label="GMD méd." value={seasonPassages.length ? formatGMD(avgGMD) : '—'} />
+          <KPIPill icon={<TrendingUp size={14} />}    label="GMD méd." value={farmPassages.length ? formatGMD(avgGMD) : '—'} />
           <KPIPill
             icon={<AlertTriangle size={14} />}
             label="Críticos"

@@ -5,6 +5,7 @@ import { ChevronLeft, CirclePile, Pencil, Trash2, RotateCcw, Beef, TrendingUp } 
 import type { ReactNode } from 'react'
 
 import { useFarmStore } from '@/store/useFarmStore'
+import { isBovineActive } from '@/domain/bovine'
 import { useAccess } from '@/hooks/useAccess'
 import { useToast } from '@/hooks/useToast'
 import { formatDate, formatWeight, formatGMD } from '@/utils/format'
@@ -40,7 +41,7 @@ export default function HerdDetail() {
   const [confirmRemove, setConfirmRemove] = useState(false)
 
   const members = useMemo(
-    () => bovines.filter((b) => b.herdId === id && b.active !== false),
+    () => bovines.filter((b) => b.herdId === id && isBovineActive(b)),
     [bovines, id],
   )
   const avgWeight = members.length ? members.reduce((s, b) => s + b.currentWeight, 0) / members.length : 0

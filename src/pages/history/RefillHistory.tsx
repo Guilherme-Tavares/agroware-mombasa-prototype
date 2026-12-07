@@ -10,12 +10,16 @@ interface Row {
   key: string
   troughId: string
   date: string
+  /** Total no cocho após o abastecimento. */
   amount: number
+  /** kg colocados, quando conhecidos. */
+  addedKg?: number
   feedId: string
 }
 
 export default function RefillHistory() {
   const feedTroughs = useFarmStore((s) => s.feedTroughs)
+  const refills     = useFarmStore((s) => s.feedTroughRefills)
   const feeds       = useFarmStore((s) => s.feeds)
   const [search, setSearch] = useState('')
 
@@ -23,18 +27,15 @@ export default function RefillHistory() {
   const feedName = (id: string) => feeds.find((f) => f.id === id)?.name ?? ''
 
   const rows = useMemo<Row[]>(() => {
-    const all: Row[] = []
-    feedTroughs.forEach((t) => {
-      t.refillHistory.forEach((r, i) => {
-        all.push({ key: `${t.id}-${i}-${r.date}`, troughId: t.id, date: r.date, amount: r.amount, feedId: r.feedId })
-      })
-    })
+    const all: Row[] = refills
+      .filter((r) => r.active !== false)
+      .map((r) => ({ key: r.id, troughId: r.troughId, date: r.date, amount: r.initialKg, addedKg: r.addedKg, feedId: r.feedId }))
     const q = search.trim().toLowerCase()
     return all
       .filter((r) => !q || troughLabel(r.troughId).toLowerCase().includes(q))
       .sort((a, b) => b.date.localeCompare(a.date))
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [feedTroughs, search])
+  }, [refills, feedTroughs, search])
 
   return (
     <HistoryScreen title="Abastecimentos de cocho" count={rows.length} search={search} onSearch={setSearch} searchPlaceholder="Buscar por cocho...">
@@ -51,7 +52,10 @@ export default function RefillHistory() {
                 <p className="text-body font-medium text-gray-900 truncate">{troughLabel(r.troughId)}</p>
                 <p className="text-caption text-gray-400 truncate">{feedName(r.feedId)} · {formatDate(r.date)}</p>
               </div>
-              <span className="font-data text-caption text-gray-900 tabular-nums shrink-0">{r.amount} kg</span>
+              <span className="font-data text-caption text-gray-900 tabular-nums shrink-0 text-right">
+                {r.amount} kg
+                {r.addedKg != null && <span className="block text-[11px] text-gray-400">+{r.addedKg} kg</span>}
+              </span>
             </div>
           ))}
         </div>

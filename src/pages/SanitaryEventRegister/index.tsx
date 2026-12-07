@@ -3,6 +3,7 @@ import { useNavigate, useParams } from 'react-router-dom'
 import { AnimatePresence, motion } from 'framer-motion'
 
 import { useFarmStore } from '@/store/useFarmStore'
+import { isBovineActive } from '@/domain/bovine'
 import { useAccess } from '@/hooks/useAccess'
 import { useToast } from '@/hooks/useToast'
 import FormScreen, { FormSection } from '@/components/form/FormScreen.tsx'
@@ -71,7 +72,9 @@ export default function SanitaryEventRegister() {
     fields.targetKind === 'herd'
       ? herds.map((h) => ({ value: h.id, label: h.name }))
       : fields.targetKind === 'bovine'
-        ? bovines.map((b) => ({ value: b.id, label: `${b.name}${b.earTag ? ` · ${b.earTag}` : ''}` }))
+        ? bovines
+            .filter((b) => (!b.propertyId || b.propertyId === farm?.id) && isBovineActive(b))
+            .map((b) => ({ value: b.id, label: `${b.name}${b.earTag ? ` · ${b.earTag}` : ''}` }))
         : []
 
   function handleSave() {

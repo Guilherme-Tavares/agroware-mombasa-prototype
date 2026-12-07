@@ -7,6 +7,7 @@ import { downloadCsv } from '@/utils/csv'
 import ReportScreen, { ReportFilters, ReportKpi } from '@/components/report/ReportScreen.tsx'
 import Input from '@/components/ui/Input.tsx'
 import Select from '@/components/ui/Select.tsx'
+import { todayISO } from '@/utils/dates'
 
 function startOfYear(): string { return `${new Date().getFullYear()}-01-01` }
 
@@ -16,7 +17,7 @@ export default function ApplicationReport() {
   const bovines      = useFarmStore((s) => s.bovines)
   const medications  = useFarmStore((s) => s.medications)
 
-  const today = new Date().toISOString().split('T')[0]
+  const today = todayISO()
   const [from, setFrom] = useState(startOfYear())
   const [to, setTo]     = useState(today)
   const [medId, setMedId] = useState('')

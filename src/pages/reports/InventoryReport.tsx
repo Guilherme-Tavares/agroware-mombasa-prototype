@@ -2,12 +2,13 @@ import { useMemo, useState } from 'react'
 import { Beef } from 'lucide-react'
 
 import { useFarmStore } from '@/store/useFarmStore'
+import { isBovineActive } from '@/domain/bovine'
+import { kgToArroba } from '@/domain/weight'
 import { formatWeight, formatArrobas } from '@/utils/format'
 import { downloadCsv } from '@/utils/csv'
 import ReportScreen, { ReportFilters, ReportKpi } from '@/components/report/ReportScreen.tsx'
 import Select from '@/components/ui/Select.tsx'
 
-const KG_PER_ARROBA = 30
 const ORIGIN_LABEL: Record<string, string> = { comprado: 'Comprado', doacao: 'Doação', transferido: 'Transferido' }
 
 export default function InventoryReport() {
@@ -20,7 +21,7 @@ export default function InventoryReport() {
   const herdName = (id?: string) => (id ? herds.find((h) => h.id === id)?.name : undefined)
 
   const rows = useMemo(() => bovines
-    .filter((b) => (!b.propertyId || b.propertyId === farm?.id) && b.active !== false)
+    .filter((b) => (!b.propertyId || b.propertyId === farm?.id) && isBovineActive(b))
     .filter((b) => !herdId || b.herdId === herdId)
     .sort((a, b) => a.name.localeCompare(b.name)),
   [bovines, farm, herdId])
@@ -53,7 +54,7 @@ export default function InventoryReport() {
       <div className="grid grid-cols-3 gap-3 mb-4">
         <ReportKpi label="Cabeças" value={String(rows.length)} accent />
         <ReportKpi label="Peso médio" value={formatWeight(avgWeight)} />
-        <ReportKpi label="Arrobas" value={formatArrobas(totalWeight / KG_PER_ARROBA)} />
+        <ReportKpi label="Arrobas" value={formatArrobas(kgToArroba(totalWeight))} />
       </div>
 
       <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5">

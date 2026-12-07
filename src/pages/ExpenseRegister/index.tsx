@@ -8,6 +8,7 @@ import FormScreen, { FormSection } from '@/components/form/FormScreen.tsx'
 import Input from '@/components/ui/Input.tsx'
 import Select from '@/components/ui/Select.tsx'
 import type { SelectOption } from '@/components/ui/Select.tsx'
+import { todayISO } from '@/utils/dates'
 
 interface Fields {
   categoryId: string
@@ -34,7 +35,7 @@ export default function ExpenseRegister() {
   const toast      = useToast()
   const { can }    = useAccess()
 
-  const today = new Date().toISOString().split('T')[0]
+  const today = todayISO()
   const [saving, setSaving] = useState(false)
   const [touched, setTouched] = useState<Partial<Record<FieldKey, boolean>>>({})
   const [submitAttempted, setSubmitAttempted] = useState(false)

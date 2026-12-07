@@ -19,11 +19,12 @@ import Badge from '@/components/ui/Badge.tsx'
 import Button from '@/components/ui/Button.tsx'
 import { greetingByHour, formatGMD } from '@/utils/format.ts'
 import { useAccess } from '@/hooks/useAccess'
-import { countActiveHeads } from '@/utils/herd.ts'
+import { countActiveHeads, isBovineActive } from '@/domain/bovine'
+import { troughStatus } from '@/domain/feedTrough'
 import {
-  buildMonthClimate, buildProjection, suggestHerdGMD,
+  averageGMDByHeads, buildMonthClimate, buildProjection, suggestHerdGMD,
   DEFAULT_MONTHS, FEED_CONSUMPTION_PCT, SEASON_COLOR,
-} from '@/utils/gmd.ts'
+} from '@/domain/gmd'
 import { t } from '@/i18n'
 
 // ─── Counter animation hook ───────────────────────────────────────────────────
@@ -123,7 +124,8 @@ function IllustratedFarmSvg() {
   const farm        = useFarmStore((s) => s.farm)
   const feedTroughs = useFarmStore((s) => s.feedTroughs)
 
-  const criticalTroughDiv = feedTroughs.find((t) => t.currentAmount / t.capacity <= 0.2)?.divisionId
+  const today = new Date()
+  const criticalTroughDiv = feedTroughs.find((t) => troughStatus(t, today).level === 'alert')?.divisionId
 
   const allPts = [
     ...(farm?.polygon ?? []),
@@ -182,8 +184,8 @@ function IllustratedFarmSvg() {
       })}
 
       {feedTroughs.map((t) => {
-        const pct = t.currentAmount / t.capacity
-        const color = pct <= 0.2 ? '#EF5350' : pct <= 0.5 ? '#FFA726' : '#4CAF50'
+        const level = troughStatus(t, today).level
+        const color = level === 'alert' ? '#EF5350' : level === 'warning' ? '#FFA726' : '#4CAF50'
         return (
           <circle
             key={t.id}
@@ -299,27 +301,36 @@ interface AlertItem {
 }
 
 function useAlerts(): AlertItem[] {
-  const feedTroughs   = useFarmStore((s) => s.feedTroughs)
-  const herds         = useFarmStore((s) => s.herds)
+  const farm          = useFarmStore((s) => s.farm)
+  const divisions     = useFarmStore((s) => s.divisions)
+  const allTroughs    = useFarmStore((s) => s.feedTroughs)
+  const allHerds      = useFarmStore((s) => s.herds)
   const bovines       = useFarmStore((s) => s.bovines)
   const feeds         = useFarmStore((s) => s.feeds)
+
+  // Só a propriedade ativa.
+  const farmDivisionIds = new Set(divisions.filter((d) => d.farmId === farm?.id).map((d) => d.id))
+  const feedTroughs = allTroughs.filter((t) => farmDivisionIds.has(t.divisionId) && t.active !== false)
+  const herds = allHerds.filter((h) => h.farmId === farm?.id && h.active !== false)
+  const today = new Date()
 
   const items: AlertItem[] = []
 
   feedTroughs.forEach((t) => {
-    const pct = (t.currentAmount / t.capacity) * 100
+    const { percentage: pct, level, autonomyDays: daysLeft } = troughStatus(t, today)
     const feed = feeds.find((f) => f.id === t.currentFeedId)
-    const daysLeft = Math.floor(t.currentAmount / t.consumptionRate)
-    if (pct <= 20) {
+    if (level === 'alert') {
       items.push({
         id: t.id,
         type: 'alert',
         icon: <Droplets size={16} />,
         title: `Cocho ${t.identifier} — estado crítico`,
-        detail: `${Math.round(pct)}% · ${feed?.name ?? '—'} · ~${daysLeft} dia${daysLeft !== 1 ? 's' : ''} restante${daysLeft !== 1 ? 's' : ''}`,
+        detail: Number.isFinite(daysLeft)
+          ? `${Math.round(pct)}% · ${feed?.name ?? '—'} · ~${daysLeft} dia${daysLeft !== 1 ? 's' : ''} restante${daysLeft !== 1 ? 's' : ''}`
+          : `${Math.round(pct)}% · ${feed?.name ?? '—'}`,
         action: { label: 'Ver cocho', path: `/feed-troughs/${t.id}` },
       })
-    } else if (pct <= 50) {
+    } else if (level === 'warning') {
       items.push({
         id: t.id,
         type: 'warning',
@@ -332,10 +343,10 @@ function useAlerts(): AlertItem[] {
   })
 
   herds.forEach((herd) => {
-    const herdBovines = bovines.filter((b) => b.herdId === herd.id)
-    if (herdBovines.length === 0) return
-    const lastWeigh = herdBovines[0].lastWeighDate
-    const days = differenceInDays(new Date(), parseISO(lastWeigh))
+    const herdBovines = bovines.filter((b) => b.herdId === herd.id && isBovineActive(b))
+    const lastWeigh = herdBovines.reduce((latest, b) => (b.lastWeighDate > latest ? b.lastWeighDate : latest), '')
+    if (!lastWeigh) return
+    const days = differenceInDays(today, parseISO(lastWeigh))
     if (days > 35) {
       items.push({
         id: herd.id,
@@ -437,7 +448,7 @@ function GMDPreview() {
     }
     if (!chosen) return null
 
-    const members = bovines.filter((b) => b.herdId === chosen!.herd.id && b.active !== false)
+    const members = bovines.filter((b) => b.herdId === chosen!.herd.id && isBovineActive(b))
     return {
       name: chosen.herd.name,
       purpose: chosen.herd.purpose,
@@ -645,11 +656,9 @@ export default function Dashboard() {
 
   // KPIs derivados do dataset expandido (apenas a propriedade ativa).
   const herdIds        = useMemo(() => new Set(herds.filter((h) => h.farmId === farm?.id).map((h) => h.id)), [herds, farm])
-  const totalBovines   = useMemo(() => bovines.filter((b) => (!b.propertyId || b.propertyId === farm?.id) && b.active !== false).length, [bovines, farm])
+  const totalBovines   = useMemo(() => bovines.filter((b) => (!b.propertyId || b.propertyId === farm?.id) && isBovineActive(b)).length, [bovines, farm])
   const farmPassages   = useMemo(() => passages.filter((p) => herdIds.has(p.herdId)), [passages, herdIds])
-  const avgGMD         = farmPassages.length
-    ? farmPassages.reduce((s, p) => s + p.gmd, 0) / farmPassages.length
-    : 0
+  const avgGMD         = averageGMDByHeads(farmPassages)
   const activeAlertCount = alerts.length
 
   return (

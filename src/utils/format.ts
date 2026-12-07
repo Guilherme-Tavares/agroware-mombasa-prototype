@@ -1,8 +1,10 @@
-import { format, formatDistanceToNow, differenceInDays } from 'date-fns'
+import { format, formatDistanceToNow, differenceInDays, parseISO } from 'date-fns'
 import { ptBR } from 'date-fns/locale'
 
+// `parseISO` lê "AAAA-MM-DD" como meia-noite local; `new Date()` leria como
+// meia-noite UTC e, no Brasil, mostraria o dia anterior.
 function toDate(date: string | Date): Date {
-  return typeof date === 'string' ? new Date(date) : date
+  return typeof date === 'string' ? parseISO(date) : date
 }
 
 export function formatDate(date: string | Date): string {
@@ -52,9 +54,9 @@ export function formatCurrency(value: number): string {
   return value.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
 }
 
-/** Ex: 12,5 @ — arroba derivada do peso vivo (1@ ≈ 30 kg vivo a 50% de rendimento). */
+/** Ex: 34,00 @. Converta o peso com `kgToArroba` (src/domain/weight.ts). */
 export function formatArrobas(arrobas: number): string {
-  return `${arrobas.toFixed(1).replace('.', ',')} @`
+  return `${arrobas.toFixed(2).replace('.', ',')} @`
 }
 
 export function ageInMonths(birthDate: string | Date): number {

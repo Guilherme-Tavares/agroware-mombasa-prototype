@@ -3,6 +3,8 @@ import { useNavigate } from 'react-router-dom'
 import { Check } from 'lucide-react'
 
 import { useFarmStore } from '@/store/useFarmStore'
+import { kgToArroba } from '@/domain/weight'
+import { isBovineActive } from '@/domain/bovine'
 import { useAccess } from '@/hooks/useAccess'
 import { useToast } from '@/hooks/useToast'
 import { formatWeight, formatArrobas } from '@/utils/format'
@@ -12,7 +14,6 @@ import Input from '@/components/ui/Input.tsx'
 import type { SaleLot } from '@/types/domain'
 
 // 1 arroba ≈ 30 kg de peso vivo (carcaça 15 kg a 50% de rendimento).
-const KG_PER_ARROBA = 30
 
 export default function SaleLotRegister() {
   const navigate   = useNavigate()
@@ -39,14 +40,14 @@ export default function SaleLotRegister() {
   }, [saleLots, saleLotBovines])
 
   const available = useMemo(
-    () => bovines.filter((b) => b.active !== false && (!b.propertyId || b.propertyId === farm?.id) && !committed.has(b.id)),
+    () => bovines.filter((b) => isBovineActive(b) && (!b.propertyId || b.propertyId === farm?.id) && !committed.has(b.id)),
     [bovines, farm, committed],
   )
 
   const selectedBovines = available.filter((b) => selected.has(b.id))
   const totalWeight = selectedBovines.reduce((s, b) => s + b.currentWeight, 0)
   const avgWeight = selectedBovines.length ? totalWeight / selectedBovines.length : 0
-  const totalArrobas = totalWeight / KG_PER_ARROBA
+  const totalArrobas = kgToArroba(totalWeight)
 
   const errorCount = (!identifier.trim() ? 1 : 0) + (selected.size === 0 ? 1 : 0)
 

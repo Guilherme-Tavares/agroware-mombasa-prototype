@@ -8,6 +8,7 @@ import ReportScreen, { ReportFilters, ReportKpi } from '@/components/report/Repo
 import Select from '@/components/ui/Select.tsx'
 import Input from '@/components/ui/Input.tsx'
 import Badge from '@/components/ui/Badge.tsx'
+import { todayISO } from '@/utils/dates'
 
 interface Row {
   id: string
@@ -28,7 +29,7 @@ export default function PurchaseReport() {
   const medications = useFarmStore((s) => s.medications)
   const feeds       = useFarmStore((s) => s.feeds)
 
-  const today = new Date().toISOString().split('T')[0]
+  const today = todayISO()
   const [from, setFrom] = useState(startOfYear())
   const [to, setTo]     = useState(today)
   const [group, setGroup] = useState('')

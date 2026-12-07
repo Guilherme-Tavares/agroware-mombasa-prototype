@@ -10,6 +10,7 @@ import Input from '@/components/ui/Input.tsx'
 import Select from '@/components/ui/Select.tsx'
 import type { SelectOption } from '@/components/ui/Select.tsx'
 import type { Bovine, BovineOrigin, BovineSex } from '@/types/domain'
+import { todayISO } from '@/utils/dates'
 
 interface Fields {
   name: string
@@ -63,7 +64,7 @@ export default function BovineRegister() {
   const { can }      = useAccess()
 
   const fileRef = useRef<HTMLInputElement>(null)
-  const today   = new Date().toISOString().split('T')[0]
+  const today   = todayISO()
 
   const [photo,           setPhoto]           = useState<string | undefined>(existing?.photoBase64)
   const [saving,          setSaving]          = useState(false)
@@ -132,6 +133,7 @@ export default function BovineRegister() {
         id: crypto.randomUUID(),
         propertyId: farm?.id,
         ...common,
+        status: 'ativo',
         active: true,
         createdAt: now,
         updatedAt: now,

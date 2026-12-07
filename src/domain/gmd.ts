@@ -1,17 +1,48 @@
-import { addDays, parseISO } from 'date-fns'
-import type { Season, SeasonType, HerdPurpose } from '@/types/domain'
+import { addDays, differenceInCalendarDays, parseISO } from 'date-fns'
+import type { Season, SeasonType, HerdPurpose, Weighing } from '@/types/domain'
 
-/** Ganho Médio Diário = (peso_final - peso_inicial) / dias */
-export function calculateGMD(
-  finalWeight: number,
-  initialWeight: number,
-  days: number,
-): number {
+const round3 = (value: number) => Math.round((value + Number.EPSILON) * 1000) / 1000
+
+/**
+ * GMD de uma passagem por temporada, em kg/cab/dia com três casas:
+ * (peso médio final − peso médio inicial) ÷ dias. Pode ser negativo: na seca
+ * o lote pode perder peso.
+ */
+export function passageGMD(initialWeightKg: number, finalWeightKg: number, days: number): number {
   if (days <= 0) return 0
-  return (finalWeight - initialWeight) / days
+  return round3((finalWeightKg - initialWeightKg) / days)
 }
 
-export function averageGMD(gmds: number[]): number {
+/**
+ * GMD médio ponderado pelo número de cabeças de cada passagem. Serve tanto
+ * para um rebanho (suas passagens) quanto para a propriedade (as passagens de
+ * todos os rebanhos dela). Passagem sem número de cabeças pesa 1.
+ */
+export function averageGMDByHeads(passages: { gmd: number; headCount?: number }[]): number {
+  let weighted = 0
+  let heads = 0
+  for (const p of passages) {
+    const h = p.headCount && p.headCount > 0 ? p.headCount : 1
+    weighted += p.gmd * h
+    heads += h
+  }
+  return heads > 0 ? round3(weighted / heads) : 0
+}
+
+/**
+ * GMD individual a partir das pesagens de um bovino: da primeira à última.
+ * `null` quando não há duas pesagens em datas diferentes.
+ */
+export function gmdFromWeighings(weighings: Pick<Weighing, 'date' | 'weightKg'>[]): number | null {
+  if (weighings.length < 2) return null
+  const sorted = [...weighings].sort((a, b) => a.date.localeCompare(b.date))
+  const first = sorted[0]
+  const last = sorted[sorted.length - 1]
+  const days = differenceInCalendarDays(parseISO(last.date), parseISO(first.date))
+  return days > 0 ? passageGMD(first.weightKg, last.weightKg, days) : null
+}
+
+function averageGMD(gmds: number[]): number {
   if (gmds.length === 0) return 0
   return gmds.reduce((sum, v) => sum + v, 0) / gmds.length
 }

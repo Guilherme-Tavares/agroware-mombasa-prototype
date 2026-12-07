@@ -111,6 +111,44 @@ export function distance(a: Point, b: Point): number {
 }
 
 /**
+ * Ponto garantidamente dentro do polígono, para ancorar ícones e rótulos.
+ * O centroide serve na maioria dos casos; em polígonos côncavos (em "L" ou
+ * "U") ele pode cair fora. Nesse caso, varre linhas horizontais e devolve o
+ * meio do trecho interno mais largo.
+ */
+export function interiorPoint(polygon: Point[]): Point {
+  const centroid = polygonCentroid(polygon)
+  if (polygon.length < 3 || pointInPolygon(centroid, polygon)) return centroid
+
+  const ys = polygon.map((p) => p.y)
+  const minY = Math.min(...ys)
+  const maxY = Math.max(...ys)
+  const SCANS = 24
+  let best: Point = centroid
+  let bestWidth = -1
+  for (let i = 1; i < SCANS; i++) {
+    const y = minY + ((maxY - minY) * i) / SCANS
+    const xs: number[] = []
+    for (let j = 0; j < polygon.length; j++) {
+      const a = polygon[j]
+      const b = polygon[(j + 1) % polygon.length]
+      if ((a.y <= y && b.y > y) || (b.y <= y && a.y > y)) {
+        xs.push(a.x + ((y - a.y) / (b.y - a.y)) * (b.x - a.x))
+      }
+    }
+    xs.sort((m, n) => m - n)
+    for (let k = 0; k + 1 < xs.length; k += 2) {
+      const width = xs[k + 1] - xs[k]
+      if (width > bestWidth) {
+        bestWidth = width
+        best = { x: (xs[k] + xs[k + 1]) / 2, y }
+      }
+    }
+  }
+  return best
+}
+
+/**
  * Area-weighted centroid of a simple polygon (shoelace).
  * Falls back to the vertex average for degenerate polygons.
  */

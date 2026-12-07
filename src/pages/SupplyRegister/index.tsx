@@ -5,11 +5,12 @@ import { Droplets } from 'lucide-react'
 import { useFarmStore } from '@/store/useFarmStore'
 import { useAccess } from '@/hooks/useAccess'
 import { useToast } from '@/hooks/useToast'
-import { calculateHPPercentage, getHPStatus, calculateRemainingDays } from '@/utils/hp-system'
+import { autonomyDays, fillPercentage, planRefill, troughLevel, troughStatus } from '@/domain/feedTrough'
 import FormScreen, { FormSection } from '@/components/form/FormScreen.tsx'
 import Input from '@/components/ui/Input.tsx'
 import Select from '@/components/ui/Select.tsx'
 import type { SelectOption } from '@/components/ui/Select.tsx'
+import { todayISO } from '@/utils/dates'
 
 interface Fields {
   troughId: string
@@ -82,10 +83,12 @@ export default function SupplyRegister() {
   // Prévia do HP e do débito de estoque.
   const newAmount = Number(fields.newAmount) || 0
   const rate = Number(fields.consumptionRate) || 0
-  const delta = trough ? Math.max(0, newAmount - trough.currentAmount) : 0
-  const previewPct = trough ? calculateHPPercentage(newAmount, trough.capacity) : 0
-  const previewStatus = getHPStatus(previewPct)
-  const remainingDays = rate > 0 ? calculateRemainingDays(newAmount, rate) : null
+  const today = todayISO()
+  const current = trough ? troughStatus(trough, new Date()) : null
+  const delta = trough ? planRefill(trough, newAmount, today).addedKg : 0
+  const previewPct = trough ? fillPercentage(newAmount, trough.capacity) : 0
+  const previewStatus = troughLevel(previewPct)
+  const remainingDays = rate > 0 ? autonomyDays(newAmount, rate) : null
   const stock = fields.feedId ? feedStocks.find((s) => s.feedId === fields.feedId && s.propertyId === farm?.id) : undefined
 
   function handleSave() {
@@ -93,16 +96,13 @@ export default function SupplyRegister() {
     if (errorCount > 0) return
     setSaving(true)
     setTimeout(() => {
-      refill(
-        fields.troughId,
-        {
-          date: new Date().toISOString().split('T')[0],
-          amount: newAmount,
-          feedId: fields.feedId,
-          consumptionRate: rate || undefined,
-        },
-        newAmount,
-      )
+      refill({
+        troughId: fields.troughId,
+        feedId: fields.feedId,
+        date: today,
+        totalKg: newAmount,
+        consumptionRate: rate || undefined,
+      })
       toast.success('Cocho abastecido · estoque debitado')
       setSaving(false)
       navigate(-1)
@@ -142,7 +142,7 @@ export default function SupplyRegister() {
         )}
         {trough && (
           <p className="text-caption text-gray-400 -mt-1">
-            Saldo atual: <span className="font-data tabular-nums">{trough.currentAmount} / {trough.capacity} kg</span>
+            Saldo estimado hoje: <span className="font-data tabular-nums">{Math.round(current?.remainingKg ?? 0)} / {trough.capacity} kg</span>
           </p>
         )}
       </FormSection>

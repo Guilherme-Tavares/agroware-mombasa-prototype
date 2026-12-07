@@ -6,7 +6,8 @@ import type { ReactNode } from 'react'
 import { useFarmStore } from '@/store/useFarmStore'
 import { useAccess } from '@/hooks/useAccess'
 import AccessDenied from '@/components/ui/AccessDenied.tsx'
-import { formatDate, formatCurrency, formatWeight } from '@/utils/format'
+import { formatDate, formatCurrency, formatWeight, formatArrobas } from '@/utils/format'
+import { SALE_STATUS_LABEL } from '@/utils/labels'
 import Badge from '@/components/ui/Badge.tsx'
 import EmptyState from '@/components/ui/EmptyState.tsx'
 
@@ -26,6 +27,9 @@ export default function SaleDetail() {
 
   const sale     = useFarmStore((s) => s.sales.find((x) => x.id === id))
   const saleLots = useFarmStore((s) => s.saleLots)
+  const clients  = useFarmStore((s) => s.clients)
+  const allItems = useFarmStore((s) => s.saleItems)
+  const bovines  = useFarmStore((s) => s.bovines)
 
   // Financeiro é exclusivo do produtor (escopo §6.2): a leitura também, não
   // apenas o lançamento.
@@ -47,6 +51,9 @@ export default function SaleDetail() {
   }
 
   const lot = saleLots.find((l) => l.id === sale.saleLotId)
+  const client = clients.find((c) => c.id === sale.clientId)
+  const items = allItems.filter((i) => i.saleId === sale.id && i.active !== false)
+  const statusVariant = sale.status === 'confirmada' ? 'ok' : sale.status === 'cancelada' ? 'neutral' : 'warning'
 
   return (
     <motion.div
@@ -64,19 +71,38 @@ export default function SaleDetail() {
           <ChevronLeft size={22} />
         </button>
         <div className="flex-1 min-w-0">
-          <h1 className="text-title font-bold text-gray-900 truncate">{sale.buyer || 'Venda'}</h1>
-          <p className="text-caption text-gray-400">{formatDate(sale.date)}</p>
+          <h1 className="text-title font-bold text-gray-900 truncate">{sale.code}</h1>
+          <p className="text-caption text-gray-400">{client?.name ?? 'Cliente'} · {formatDate(sale.date)}</p>
         </div>
-        <Badge variant="ok">Concluída</Badge>
+        <Badge variant={statusVariant}>{SALE_STATUS_LABEL[sale.status]}</Badge>
       </div>
 
       <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5">
         <DataRow label="Valor total" value={<span className="font-data tabular-nums text-h2 text-primary">{formatCurrency(sale.totalValue ?? 0)}</span>} />
         <DataRow label="Preço da arroba" value={formatCurrency(sale.pricePerArroba ?? 0)} />
         <DataRow label="Peso total" value={sale.totalWeightKg != null ? <span className="font-data tabular-nums">{formatWeight(sale.totalWeightKg)}</span> : '—'} />
-        <DataRow label="Comprador" value={sale.buyer ?? '—'} />
+        <DataRow label="Arrobas" value={sale.totalArrobas != null ? <span className="font-data tabular-nums">{formatArrobas(sale.totalArrobas)}</span> : '—'} />
+        <DataRow label="Cliente" value={client?.name ?? '—'} />
         <DataRow label="Data" value={formatDate(sale.date)} />
       </div>
+
+      {items.length > 0 && (
+        <div className="mt-4 bg-white rounded-2xl border border-gray-100 shadow-sm p-5">
+          <p className="text-[11px] font-semibold uppercase tracking-widest text-gray-400 mb-3">Bovinos vendidos ({items.length})</p>
+          {items.map((item) => (
+            <button
+              key={item.id}
+              onClick={() => navigate(`/bovines/${item.bovineId}`)}
+              className="w-full flex items-center justify-between gap-3 py-2 border-b border-gray-100 last:border-0 text-left hover:bg-gray-50"
+            >
+              <span className="text-caption text-gray-900 truncate">{bovines.find((b) => b.id === item.bovineId)?.name ?? 'Bovino'}</span>
+              <span className="font-data text-caption text-gray-500 tabular-nums shrink-0">
+                {formatWeight(item.weightKg)} · {formatCurrency(item.itemValue ?? 0)}
+              </span>
+            </button>
+          ))}
+        </div>
+      )}
 
       {lot && (
         <button
@@ -90,8 +116,8 @@ export default function SaleDetail() {
       )}
 
       <p className="text-caption text-gray-400 mt-4 px-1">
-        A venda inativou os bovinos do lote e encerrou seus pertencimentos. O estorno de
-        venda é uma evolução futura.
+        Confirmar a venda marcou os bovinos como vendidos, com baixa na data da venda, e
+        encerrou seus pertencimentos.
       </p>
     </motion.div>
   )

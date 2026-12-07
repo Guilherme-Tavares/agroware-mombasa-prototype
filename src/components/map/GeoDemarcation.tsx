@@ -10,7 +10,7 @@ import { useToast } from '@/hooks/useToast'
 import {
   geoPolygonAreaHa, geoPolygonPerimeterM, geoCentroid, geoToViewbox,
   pointInPolygon, snapToEdges, nearestPointOnPolygon,
-} from '@/utils/geometry'
+} from '@/domain/geometry'
 import type { Point } from '@/types/domain'
 import { TILE_SOURCES } from '@/lib/tiles'
 import OfflineTiles from './OfflineTiles.tsx'

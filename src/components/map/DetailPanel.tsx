@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { differenceInDays, parseISO } from 'date-fns'
+import { differenceInDays, format, parseISO } from 'date-fns'
 import {
   X, MapPin, Wheat, Users, Activity, Droplets,
   Calendar, Scale, ArrowRight, TrendingUp, History,
@@ -8,17 +8,16 @@ import {
 } from 'lucide-react'
 
 import { useFarmStore } from '@/store/useFarmStore'
+import { isBovineActive } from '@/domain/bovine'
 import Badge from '@/components/ui/Badge.tsx'
 import Button from '@/components/ui/Button.tsx'
 import {
   formatArea, formatDate, formatGMD, formatPercent, formatStockingRate, formatWeight,
 } from '@/utils/format.ts'
 import {
-  calculateStockingRate, getIdealStockingRate, getStockingStatus,
-} from '@/utils/stocking-rate.ts'
-import {
-  calculateHPPercentage, calculateRemainingDays, calculateExhaustionDate, getHPStatus,
-} from '@/utils/hp-system.ts'
+  calculateStockingRate, supportCapacity, getStockingStatus,
+} from '@/domain/stocking'
+import { troughLevel, troughStatus } from '@/domain/feedTrough'
 import type { SelectedElement } from './StylizedFarmMap.tsx'
 
 type OnStartEdit = (target: 'farm' | 'division', divisionId?: string) => void
@@ -216,7 +215,7 @@ function DivisionDetail({ id, onClose, onStartEdit }: { id: string; onClose: () 
 
   const activeAlloc = allocations.find((a) => a.divisionId === division.id && a.active)
   const currentHerd = activeAlloc ? herds.find((h) => h.id === activeAlloc.herdId) : undefined
-  const herdBovines = currentHerd ? bovines.filter((b) => b.herdId === currentHerd.id) : []
+  const herdBovines = currentHerd ? bovines.filter((b) => b.herdId === currentHerd.id && isBovineActive(b)) : []
   const avgWeight   = herdBovines.length > 0
     ? herdBovines.reduce((s, b) => s + b.currentWeight, 0) / herdBovines.length
     : 0
@@ -230,11 +229,7 @@ function DivisionDetail({ id, onClose, onStartEdit }: { id: string; onClose: () 
   })()
 
   // Stocking rate
-  const forageKey: 'mombaca' | 'brachiaria' | 'other' =
-    forage?.name.toLowerCase().includes('mombaça') ? 'mombaca'
-    : forage?.name.toLowerCase().includes('brachiaria') ? 'brachiaria'
-    : 'other'
-  const idealRate   = getIdealStockingRate(forageKey)
+  const idealRate   = supportCapacity(division, forage?.name)
   const currentRate = currentHerd && avgWeight > 0
     ? calculateStockingRate(herdBovines.length, avgWeight, division.area)
     : 0
@@ -313,8 +308,8 @@ function DivisionDetail({ id, onClose, onStartEdit }: { id: string; onClose: () 
           <Section icon={<Droplets size={14} />} title={`Cochos (${troughs.length})`}>
             <div className="flex flex-col gap-2">
               {troughs.map((t) => {
-                const pct = calculateHPPercentage(t.currentAmount, t.capacity)
-                const status = getHPStatus(pct)
+                const pct = troughStatus(t, new Date()).percentage
+                const status = troughLevel(pct)
                 const feed = feeds.find((f) => f.id === t.currentFeedId)
                 return (
                   <button
@@ -426,7 +421,7 @@ function HerdDetail({ id, onClose, onStartReposition }: { id: string; onClose: (
   const herd = herds.find((h) => h.id === id)
   if (!herd) return null
 
-  const herdBovines = bovines.filter((b) => b.herdId === herd.id)
+  const herdBovines = bovines.filter((b) => b.herdId === herd.id && isBovineActive(b))
   const avgWeight   = herdBovines.length > 0
     ? herdBovines.reduce((s, b) => s + b.currentWeight, 0) / herdBovines.length
     : 0
@@ -545,16 +540,20 @@ function TroughDetail({ id, onClose, onStartReposition }: { id: string; onClose:
   const feeds               = useFarmStore((s) => s.feeds)
   const divisions           = useFarmStore((s) => s.divisions)
   const removeTroughFromMap = useFarmStore((s) => s.removeTroughFromMap)
+  const allRefills          = useFarmStore((s) => s.feedTroughRefills)
 
   const trough = feedTroughs.find((t) => t.id === id)
   if (!trough) return null
 
   const feed     = feeds.find((f) => f.id === trough.currentFeedId)
   const division = divisions.find((d) => d.id === trough.divisionId)
-  const pct      = calculateHPPercentage(trough.currentAmount, trough.capacity)
-  const status   = getHPStatus(pct)
-  const days     = calculateRemainingDays(trough.currentAmount, trough.consumptionRate)
-  const exhaustionDate = calculateExhaustionDate(trough.currentAmount, trough.consumptionRate)
+  const today    = new Date()
+  const { percentage: pct, level: status, remainingKg, autonomyDays: days, exhaustionDate } = troughStatus(trough, today)
+  const exhausted = exhaustionDate !== null && exhaustionDate <= format(today, 'yyyy-MM-dd')
+  const recentRefills = allRefills
+    .filter((r) => r.troughId === trough.id && r.active !== false)
+    .sort((a, b) => b.date.localeCompare(a.date))
+    .slice(0, 3)
 
   const hpBgColor: Record<'ok' | 'warning' | 'alert', string> = {
     ok: 'bg-ok-bg', warning: 'bg-warning-bg', alert: 'bg-alert-bg',
@@ -591,7 +590,7 @@ function TroughDetail({ id, onClose, onStartReposition }: { id: string; onClose:
               {Math.round(pct)}<span className="text-h2 ml-0.5">%</span>
             </span>
             <span className="text-caption text-gray-400 font-data tabular-nums">
-              {trough.currentAmount} / {trough.capacity} kg
+              {Math.round(remainingKg)} / {trough.capacity} kg
             </span>
           </div>
           <div className="h-3 rounded-full bg-gray-100 overflow-hidden">
@@ -606,7 +605,7 @@ function TroughDetail({ id, onClose, onStartReposition }: { id: string; onClose:
           </p>
           {exhaustionDate && (
             <p className="text-caption text-gray-500 mt-1">
-              Esgota em <strong className="text-gray-900">{formatDate(exhaustionDate.toISOString())}</strong>
+              {exhausted ? 'Esgotou em' : 'Esgota em'} <strong className="text-gray-900">{formatDate(exhaustionDate)}</strong>
             </p>
           )}
         </Section>
@@ -623,16 +622,16 @@ function TroughDetail({ id, onClose, onStartReposition }: { id: string; onClose:
         )}
 
         {/* Histórico recente */}
-        {trough.refillHistory.length > 0 && (
+        {recentRefills.length > 0 && (
           <Section icon={<History size={14} />} title="Abastecimentos recentes">
             <div className="flex flex-col gap-1.5">
-              {trough.refillHistory.slice(0, 3).map((r, i) => {
+              {recentRefills.map((r) => {
                 const f = feeds.find((x) => x.id === r.feedId)
                 return (
-                  <div key={i} className="flex items-center justify-between gap-2 py-1">
-                    <span className="text-body text-gray-900 truncate">{f?.name ?? r.feedId}</span>
+                  <div key={r.id} className="flex items-center justify-between gap-2 py-1">
+                    <span className="text-body text-gray-900 truncate">{f?.name ?? 'Alimento'}</span>
                     <span className="text-caption text-gray-400 font-data tabular-nums shrink-0">
-                      {formatDate(r.date)} · {r.amount} kg
+                      {formatDate(r.date)} · {r.initialKg} kg
                     </span>
                   </div>
                 )
