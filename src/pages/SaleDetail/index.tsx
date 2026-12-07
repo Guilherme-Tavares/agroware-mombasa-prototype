@@ -1,7 +1,6 @@
 import { useNavigate, useParams } from 'react-router-dom'
 import { motion } from 'framer-motion'
 import { ChevronLeft, Tag, Package } from 'lucide-react'
-import type { ReactNode } from 'react'
 
 import { useFarmStore } from '@/store/useFarmStore'
 import { useAccess } from '@/hooks/useAccess'
@@ -10,15 +9,7 @@ import { formatDate, formatCurrency, formatWeight, formatArrobas } from '@/utils
 import { SALE_STATUS_LABEL } from '@/utils/labels'
 import Badge from '@/components/ui/Badge.tsx'
 import EmptyState from '@/components/ui/EmptyState.tsx'
-
-function DataRow({ label, value }: { label: string; value: ReactNode }) {
-  return (
-    <div className="flex items-center justify-between py-2 border-b border-gray-100 last:border-0">
-      <span className="text-caption text-gray-400">{label}</span>
-      <span className="text-caption font-medium text-gray-900 text-right">{value}</span>
-    </div>
-  )
-}
+import { AuditFooter, DetailRow as DataRow, MoreDetails } from '@/components/detail/DetailView.tsx'
 
 export default function SaleDetail() {
   const navigate = useNavigate()
@@ -30,6 +21,7 @@ export default function SaleDetail() {
   const clients  = useFarmStore((s) => s.clients)
   const allItems = useFarmStore((s) => s.saleItems)
   const bovines  = useFarmStore((s) => s.bovines)
+  const users    = useFarmStore((s) => s.users)
 
   // Financeiro é exclusivo do produtor (escopo §6.2): a leitura também, não
   // apenas o lançamento.
@@ -80,10 +72,24 @@ export default function SaleDetail() {
       <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5">
         <DataRow label="Valor total" value={<span className="font-data tabular-nums text-h2 text-primary">{formatCurrency(sale.totalValue ?? 0)}</span>} />
         <DataRow label="Preço da arroba" value={formatCurrency(sale.pricePerArroba ?? 0)} />
-        <DataRow label="Peso total" value={sale.totalWeightKg != null ? <span className="font-data tabular-nums">{formatWeight(sale.totalWeightKg)}</span> : '—'} />
-        <DataRow label="Arrobas" value={sale.totalArrobas != null ? <span className="font-data tabular-nums">{formatArrobas(sale.totalArrobas)}</span> : '—'} />
-        <DataRow label="Cliente" value={client?.name ?? '—'} />
+        <DataRow label="Peso total" value={sale.totalWeightKg != null ? <span className="font-data tabular-nums">{formatWeight(sale.totalWeightKg)}</span> : undefined} />
+        <DataRow label="Arrobas" value={sale.totalArrobas != null ? <span className="font-data tabular-nums">{formatArrobas(sale.totalArrobas)}</span> : undefined} />
+        <DataRow label="Cliente" value={client?.name } />
         <DataRow label="Data" value={formatDate(sale.date)} />
+        <DataRow label="Status" value={<Badge variant={sale.status === 'confirmada' ? 'ok' : 'neutral'} size="sm">{SALE_STATUS_LABEL[sale.status]}</Badge>} />
+      </div>
+
+      <div className="mt-4">
+        <MoreDetails rows={[
+          ['Responsável', users.find((u) => u.id === sale.userId)?.name],
+          ['Lote de origem', lot?.identifier],
+          ['Número da GTA', sale.gtaNumber],
+          ['Forma de pagamento', sale.paymentMethod],
+          ['Vencimento', sale.dueDate ? formatDate(sale.dueDate) : undefined],
+          ['Observações', sale.notes],
+          ['Cancelada em', sale.cancelledAt ? formatDate(sale.cancelledAt) : undefined],
+          ['Motivo do cancelamento', sale.cancellationReason],
+        ]} />
       </div>
 
       {items.length > 0 && (
@@ -119,6 +125,7 @@ export default function SaleDetail() {
         Confirmar a venda marcou os bovinos como vendidos, com baixa na data da venda, e
         encerrou seus pertencimentos.
       </p>
+      <AuditFooter createdAt={sale.createdAt} updatedAt={sale.updatedAt} className="mt-2 pb-4" />
     </motion.div>
   )
 }

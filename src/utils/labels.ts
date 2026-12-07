@@ -77,3 +77,38 @@ export const TASK_STATUS_LABEL: Record<string, string> = {
   concluida: 'Concluída',
   cancelada: 'Cancelada',
 }
+
+export const WEIGHING_METHOD_LABEL: Record<string, string> = {
+  visual: 'Visual',
+  balanca: 'Balança',
+  nota_abate: 'Nota de abate',
+  projecao: 'Projeção',
+}
+
+export const BOVINE_ORIGIN_LABEL: Record<string, string> = {
+  comprado: 'Comprado',
+  doacao: 'Doação',
+  transferido: 'Transferido',
+}
+
+export const BOVINE_CATEGORY_LABEL: Record<string, string> = {
+  garrote: 'Garrote',
+  boi: 'Boi',
+  novilha: 'Novilha',
+  vaca: 'Vaca',
+  outro: 'Outro',
+}
+
+export const ADMINISTRATION_ROUTE_LABEL: Record<string, string> = {
+  subcutanea: 'Subcutânea',
+  intramuscular: 'Intramuscular',
+  intravenosa: 'Intravenosa',
+  oral: 'Oral',
+  topica: 'Tópica',
+  outra: 'Outra',
+}
+
+/** Opções de select a partir de um mapa de rótulos. */
+export function labelOptions(labels: Record<string, string>): { value: string; label: string }[] {
+  return Object.entries(labels).map(([value, label]) => ({ value, label }))
+}

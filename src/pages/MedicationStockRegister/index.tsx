@@ -4,7 +4,7 @@ import { useNavigate } from 'react-router-dom'
 import { useFarmStore } from '@/store/useFarmStore'
 import { useAccess } from '@/hooks/useAccess'
 import { useToast } from '@/hooks/useToast'
-import FormScreen, { FormSection } from '@/components/form/FormScreen.tsx'
+import FormScreen, { FormSection, MoreDetailsSection } from '@/components/form/FormScreen.tsx'
 import Input from '@/components/ui/Input.tsx'
 import Select from '@/components/ui/Select.tsx'
 import type { SelectOption } from '@/components/ui/Select.tsx'
@@ -53,6 +53,10 @@ export default function MedicationStockRegister() {
     return e
   }
 
+  // Atributos da v2.6: lote e validade da entrada.
+  const [extra, setExtra] = useState({ batchNumber: '', expiryDate: '' })
+  const setX = (k: keyof typeof extra, v: string) => setExtra((x) => ({ ...x, [k]: v }))
+
   const errors = validate(fields)
   const errorCount = Object.keys(errors).length
   const set = (k: FieldKey, v: string) => setFields((f) => ({ ...f, [k]: v }))
@@ -77,6 +81,8 @@ export default function MedicationStockRegister() {
         unit: fields.unit as MedicationStockUnit,
         entryDate: fields.entryDate,
         minimumStock: fields.minimumStock ? Number(fields.minimumStock) : 0,
+        batchNumber: extra.batchNumber.trim() || undefined,
+        expiryDate: extra.expiryDate || undefined,
         active: true,
         createdAt: now,
         updatedAt: now,
@@ -168,6 +174,14 @@ export default function MedicationStockRegister() {
           />
         </div>
       </FormSection>
+
+      <MoreDetailsSection hint="Lote e validade da entrada">
+        <div className="grid grid-cols-2 gap-4">
+          <Input label="Lote" value={extra.batchNumber} onChange={(e) => setX('batchNumber', e.target.value)} />
+          <Input label="Validade" type="date" value={extra.expiryDate} onChange={(e) => setX('expiryDate', e.target.value)} />
+        </div>
+        <p className="text-caption text-gray-400">Se o medicamento já tem estoque, lote e validade informados substituem os anteriores.</p>
+      </MoreDetailsSection>
     </FormScreen>
   )
 }

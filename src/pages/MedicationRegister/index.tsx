@@ -4,11 +4,13 @@ import { useNavigate, useParams } from 'react-router-dom'
 import { useFarmStore } from '@/store/useFarmStore'
 import { useAccess } from '@/hooks/useAccess'
 import { useToast } from '@/hooks/useToast'
-import FormScreen, { FormSection } from '@/components/form/FormScreen.tsx'
+import FormScreen, { FormSection, MoreDetailsSection } from '@/components/form/FormScreen.tsx'
+import Textarea from '@/components/ui/Textarea.tsx'
+import { ADMINISTRATION_ROUTE_LABEL, labelOptions } from '@/utils/labels'
 import Input from '@/components/ui/Input.tsx'
 import Select from '@/components/ui/Select.tsx'
 import type { SelectOption } from '@/components/ui/Select.tsx'
-import type { MedicationType } from '@/types/domain'
+import type { AdministrationRoute, MedicationType } from '@/types/domain'
 
 interface Fields {
   commercialName: string
@@ -46,6 +48,15 @@ export default function MedicationRegister() {
     activeIngredient: existing?.activeIngredient ?? '',
     type: existing?.type ?? '',
   })
+  // Atributos da v2.6. A carência fica à vista: é a base do alerta na venda.
+  const [withdrawalDays, setWithdrawalDays] = useState(existing?.withdrawalDays != null ? String(existing.withdrawalDays) : '')
+  const [extra, setExtra] = useState({
+    manufacturer: existing?.manufacturer ?? '',
+    route: existing?.route ?? '',
+    mapaRegistration: existing?.mapaRegistration ?? '',
+    notes: existing?.notes ?? '',
+  })
+  const setX = (k: keyof typeof extra, v: string) => setExtra((x) => ({ ...x, [k]: v }))
 
   function validate(f: Fields): Partial<Record<FieldKey, string>> {
     const e: Partial<Record<FieldKey, string>> = {}
@@ -58,7 +69,9 @@ export default function MedicationRegister() {
   }
 
   const errors = validate(fields)
-  const errorCount = Object.keys(errors).length
+  const withdrawalError = withdrawalDays !== '' && !(Number.isInteger(Number(withdrawalDays)) && Number(withdrawalDays) >= 0)
+    ? 'Use um número inteiro de dias' : undefined
+  const errorCount = Object.keys(errors).length + (withdrawalError ? 1 : 0)
 
   const set = (field: FieldKey, value: string) => setFields((f) => ({ ...f, [field]: value }))
   const touch = (field: FieldKey) => setTouched((t) => ({ ...t, [field]: true }))
@@ -74,6 +87,11 @@ export default function MedicationRegister() {
         commercialName: fields.commercialName.trim(),
         activeIngredient: fields.activeIngredient.trim() || undefined,
         type: fields.type as MedicationType,
+        withdrawalDays: withdrawalDays === '' ? undefined : Number(withdrawalDays),
+        manufacturer: extra.manufacturer.trim() || undefined,
+        route: (extra.route || undefined) as AdministrationRoute | undefined,
+        mapaRegistration: extra.mapaRegistration.trim() || undefined,
+        notes: extra.notes.trim() || undefined,
       }
       if (isEdit && id) {
         updateMedication(id, { ...common, updatedAt: now })
@@ -131,7 +149,31 @@ export default function MedicationRegister() {
           onBlur={() => touch('type')}
           error={err('type')}
         />
+        <Input
+          label="Carência (dias)"
+          type="number"
+          min="0"
+          step="1"
+          value={withdrawalDays}
+          onChange={(e) => setWithdrawalDays(e.target.value)}
+          error={submitAttempted ? withdrawalError : undefined}
+          helperText="Dias sem abate ou venda após a aplicação. Vazio = sem carência informada."
+        />
       </FormSection>
+
+      <MoreDetailsSection defaultOpen={!!(existing?.manufacturer || existing?.route || existing?.mapaRegistration || existing?.notes)} hint="Fabricante, via de aplicação, registro no MAPA, observações">
+        <Input label="Fabricante" value={extra.manufacturer} onChange={(e) => setX('manufacturer', e.target.value)} />
+        <Select
+          label="Via de aplicação"
+          placeholder=""
+          value={extra.route}
+          options={[{ value: '', label: 'Não informada' }, ...labelOptions(ADMINISTRATION_ROUTE_LABEL)]}
+          onChange={(e) => setX('route', e.target.value)}
+          helperText="Sugerida nas aplicações deste medicamento"
+        />
+        <Input label="Registro no MAPA" value={extra.mapaRegistration} onChange={(e) => setX('mapaRegistration', e.target.value)} />
+        <Textarea label="Observações" rows={2} value={extra.notes} onChange={(e) => setX('notes', e.target.value)} />
+      </MoreDetailsSection>
     </FormScreen>
   )
 }

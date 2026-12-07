@@ -2,7 +2,6 @@ import { useMemo, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { motion } from 'framer-motion'
 import { ChevronLeft, Package, Trash2, RotateCcw, Beef, Tag } from 'lucide-react'
-import type { ReactNode } from 'react'
 
 import { useFarmStore } from '@/store/useFarmStore'
 import { kgToArroba } from '@/domain/weight'
@@ -14,16 +13,8 @@ import Button from '@/components/ui/Button.tsx'
 import Badge from '@/components/ui/Badge.tsx'
 import Modal from '@/components/ui/Modal.tsx'
 import EmptyState from '@/components/ui/EmptyState.tsx'
+import { AuditFooter, DetailRow as DataRow } from '@/components/detail/DetailView.tsx'
 
-
-function DataRow({ label, value }: { label: string; value: ReactNode }) {
-  return (
-    <div className="flex items-center justify-between py-2 border-b border-gray-100 last:border-0">
-      <span className="text-caption text-gray-400">{label}</span>
-      <span className="text-caption font-medium text-gray-900 text-right">{value}</span>
-    </div>
-  )
-}
 
 export default function SaleLotDetail() {
   const navigate = useNavigate()
@@ -170,6 +161,7 @@ export default function SaleLotDetail() {
           afetados e o lote pode ser restaurado depois.
         </p>
       </Modal>
+      <AuditFooter createdAt={lot.createdAt} updatedAt={lot.updatedAt} className="mt-2 pb-4" />
     </motion.div>
   )
 }

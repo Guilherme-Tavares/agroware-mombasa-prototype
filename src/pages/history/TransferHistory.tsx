@@ -3,7 +3,8 @@ import { Truck } from 'lucide-react'
 
 import { useFarmStore } from '@/store/useFarmStore'
 import { formatDate } from '@/utils/format'
-import HistoryScreen from '@/components/consult/HistoryScreen.tsx'
+import HistoryScreen, { HistoryRow } from '@/components/consult/HistoryScreen.tsx'
+import TransferRecordModal from '@/components/records/TransferRecord.tsx'
 import EmptyState from '@/components/ui/EmptyState.tsx'
 
 export default function TransferHistory() {
@@ -12,40 +13,46 @@ export default function TransferHistory() {
   const bovines   = useFarmStore((s) => s.bovines)
   const farms     = useFarmStore((s) => s.farms)
   const [search, setSearch] = useState('')
+  const [showRemoved, setShowRemoved] = useState(false)
+  const [openId, setOpenId] = useState<string | null>(null)
 
-  const bovineName = (id: string) => bovines.find((b) => b.id === id)?.name ?? 'Bovino'
+  const bovineLabel = (id: string) => {
+    const b = bovines.find((x) => x.id === id)
+    return b ? `${b.name}${b.earTag ? ` · ${b.earTag}` : ''}` : 'Bovino'
+  }
   const farmName = (id: string) => farms.find((f) => f.id === id)?.name ?? 'Propriedade'
 
   const rows = useMemo(() => {
     const q = search.trim().toLowerCase()
     return transfers
-      .filter((t) => t.originPropertyId === activePropertyId || t.destinationPropertyId === activePropertyId)
-      .filter((t) => !q || bovineName(t.bovineId).toLowerCase().includes(q))
+      .filter((t) => (t.originPropertyId === activePropertyId || t.destinationPropertyId === activePropertyId) && (showRemoved || t.active !== false))
+      .filter((t) => !q || bovineLabel(t.bovineId).toLowerCase().includes(q))
       .sort((a, b) => b.date.localeCompare(a.date))
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [transfers, activePropertyId, search])
+  }, [transfers, activePropertyId, search, showRemoved])
 
   return (
-    <HistoryScreen title="Transferências de bovino" count={rows.length} search={search} onSearch={setSearch} searchPlaceholder="Buscar por bovino...">
+    <HistoryScreen
+      title="Transferências de bovino" count={rows.length} search={search} onSearch={setSearch} searchPlaceholder="Buscar por bovino..."
+      showRemoved={showRemoved} onToggleRemoved={() => setShowRemoved((v) => !v)}
+    >
       {rows.length === 0 ? (
         <EmptyState icon={<Truck size={28} />} title="Nenhuma transferência" description="As transferências entre propriedades aparecem aqui." />
       ) : (
         <div className="flex flex-col gap-2">
           {rows.map((t) => (
-            <div key={t.id} className="flex items-center gap-3 p-3 rounded-xl border border-gray-100 bg-white">
-              <span className="w-9 h-9 rounded-lg bg-gray-100 flex items-center justify-center shrink-0">
-                <Truck size={16} className="text-gray-400" />
-              </span>
-              <div className="flex-1 min-w-0">
-                <p className="text-body font-medium text-gray-900 truncate">{bovineName(t.bovineId)}</p>
-                <p className="text-caption text-gray-400 truncate">
-                  {farmName(t.originPropertyId)} → {farmName(t.destinationPropertyId)} · {formatDate(t.date)}
-                </p>
-              </div>
-            </div>
+            <HistoryRow
+              key={t.id}
+              icon={<Truck size={16} />}
+              primary={bovineLabel(t.bovineId)}
+              secondary={`${farmName(t.originPropertyId)} → ${farmName(t.destinationPropertyId)} · ${formatDate(t.date)}`}
+              removed={t.active === false}
+              onClick={() => setOpenId(t.id)}
+            />
           ))}
         </div>
       )}
+      <TransferRecordModal id={openId} onClose={() => setOpenId(null)} />
     </HistoryScreen>
   )
 }

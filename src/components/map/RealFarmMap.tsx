@@ -13,6 +13,7 @@ import { TILE_SOURCES } from '@/lib/tiles'
 import OfflineTiles from './OfflineTiles.tsx'
 import type { GeoPoint, Point, Division } from '@/types/domain'
 import type { MapLayers, SelectedElement, MapMode } from './StylizedFarmMap.tsx'
+import { isOpenInterval } from '@/domain/intervals'
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -787,7 +788,7 @@ export default function RealFarmMap({
 
   const activeDivByHerd = useMemo(() => {
     const m = new Map<string, string>()
-    allocations.filter((a) => a.active).forEach((a) => m.set(a.herdId, a.divisionId))
+    allocations.filter(isOpenInterval).forEach((a) => m.set(a.herdId, a.divisionId))
     return m
   }, [allocations])
 

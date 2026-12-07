@@ -2,7 +2,6 @@ import { useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { motion } from 'framer-motion'
 import { ChevronLeft, Receipt, Pencil, Trash2, RotateCcw } from 'lucide-react'
-import type { ReactNode } from 'react'
 
 import { useFarmStore } from '@/store/useFarmStore'
 import { useAccess } from '@/hooks/useAccess'
@@ -14,15 +13,7 @@ import Button from '@/components/ui/Button.tsx'
 import Badge from '@/components/ui/Badge.tsx'
 import Modal from '@/components/ui/Modal.tsx'
 import EmptyState from '@/components/ui/EmptyState.tsx'
-
-function DataRow({ label, value }: { label: string; value: ReactNode }) {
-  return (
-    <div className="flex items-center justify-between py-2 border-b border-gray-100 last:border-0">
-      <span className="text-caption text-gray-400">{label}</span>
-      <span className="text-caption font-medium text-gray-900 text-right">{value}</span>
-    </div>
-  )
-}
+import { AuditFooter, DetailRow as DataRow } from '@/components/detail/DetailView.tsx'
 
 export default function ExpenseDetail() {
   const navigate = useNavigate()
@@ -96,7 +87,7 @@ export default function ExpenseDetail() {
 
       <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5">
         <DataRow label="Valor" value={<span className="font-data tabular-nums text-h2 text-primary">{formatCurrency(expense.amount)}</span>} />
-        <DataRow label="Categoria" value={category?.name ?? '—'} />
+        <DataRow label="Categoria" value={category?.name } />
         {category && <DataRow label="Grupo" value={<Badge variant="neutral" size="sm">{EXPENSE_GROUP_LABEL[category.group] ?? category.group}</Badge>} />}
         <DataRow label="Data" value={formatDate(expense.date)} />
         {division && <DataRow label="Divisão" value={division.name} />}
@@ -133,6 +124,7 @@ export default function ExpenseDetail() {
           mas pode ser restaurada depois.
         </p>
       </Modal>
+      <AuditFooter createdAt={expense.createdAt} updatedAt={expense.updatedAt} className="mt-2 pb-4" />
     </motion.div>
   )
 }

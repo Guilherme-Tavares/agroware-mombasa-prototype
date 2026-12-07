@@ -29,6 +29,7 @@ import { planRefill } from '@/domain/feedTrough'
 import { supportCapacity, UA_WEIGHT_KG } from '@/domain/stocking'
 import { createRng } from '@/demo/prng'
 import type { DemoConfig, DemoFeedSpec, DemoMedicationSpec } from '@/demo/config'
+import { isOpenInterval } from '@/domain/intervals'
 
 // Planejamento da rotina de demonstração (Etapa 7a). Função pura: recebe o
 // estado da propriedade ativa, a configuração e o dia da execução, e devolve a
@@ -443,7 +444,7 @@ export function planDemo(
 
     // Rebanhos já cadastrados e sem lotação aberta vão para o pasto mais folgado hoje.
     for (const herd of existingHerds) {
-      const open = snapshot.allocations.some((a) => a.herdId === herd.id && a.active !== false && !a.endDate)
+      const open = snapshot.allocations.some((a) => a.herdId === herd.id && isOpenInterval(a))
       if (open) continue
       const heads = activeBovines.filter((b) => b.herdId === herd.id).length
       const load = (div: Division) => planned

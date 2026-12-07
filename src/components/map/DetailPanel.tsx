@@ -19,6 +19,7 @@ import {
 } from '@/domain/stocking'
 import { troughLevel, troughStatus } from '@/domain/feedTrough'
 import type { SelectedElement } from './StylizedFarmMap.tsx'
+import { isOpenInterval } from '@/domain/intervals'
 
 type OnStartEdit = (target: 'farm' | 'division', divisionId?: string) => void
 type OnStartReposition = (elementType: 'herd' | 'trough', elementId: string) => void
@@ -149,7 +150,7 @@ function FarmDetail({ onClose, onStartEdit }: { onClose: () => void; onStartEdit
   if (!farm) return null
 
   const activeDivisions = divisions.filter((d) => d.status === 'active').length
-  const activeHerds = allocations.filter((a) => a.active).length
+  const activeHerds = allocations.filter(isOpenInterval).length
   const isOnMap = farm.polygon.length >= 3
 
   return (
@@ -213,7 +214,7 @@ function DivisionDetail({ id, onClose, onStartEdit }: { id: string; onClose: () 
     ? differenceInDays(new Date(), parseISO(division.forageStartDate))
     : null
 
-  const activeAlloc = allocations.find((a) => a.divisionId === division.id && a.active)
+  const activeAlloc = allocations.find((a) => a.divisionId === division.id && isOpenInterval(a))
   const currentHerd = activeAlloc ? herds.find((h) => h.id === activeAlloc.herdId) : undefined
   const herdBovines = currentHerd ? bovines.filter((b) => b.herdId === currentHerd.id && isBovineActive(b)) : []
   const avgWeight   = herdBovines.length > 0
@@ -240,7 +241,7 @@ function DivisionDetail({ id, onClose, onStartEdit }: { id: string; onClose: () 
 
   // Histórico — últimas 3 alocações nesta divisão (ativas ou não)
   const history = allocations
-    .filter((a) => a.divisionId === division.id)
+    .filter((a) => a.divisionId === division.id && a.active !== false)
     .slice(-3).reverse()
 
   return (
@@ -342,7 +343,7 @@ function DivisionDetail({ id, onClose, onStartEdit }: { id: string; onClose: () 
                     <span className="text-body text-gray-900 truncate">{h?.name ?? a.herdId}</span>
                     <span className="text-caption text-gray-400 font-data tabular-nums shrink-0">
                       {formatDate(a.startDate)}
-                      {!a.active && a.endDate && ` → ${formatDate(a.endDate)}`}
+                      {a.endDate && ` → ${formatDate(a.endDate)}`}
                     </span>
                   </div>
                 )
@@ -363,8 +364,8 @@ function DivisionDetail({ id, onClose, onStartEdit }: { id: string; onClose: () 
           Rever demarcação
         </Button>
         <div className="flex gap-2">
-          <Button variant="ghost" fullWidth onClick={() => navigate(`/divisions/new`)}>
-            Editar dados
+          <Button variant="ghost" fullWidth onClick={() => navigate(`/divisions/${division.id}`)}>
+            Ver detalhes
           </Button>
           <Button variant="primary" fullWidth onClick={() => navigate('/operations/allocation')}>
             Operações
@@ -425,7 +426,7 @@ function HerdDetail({ id, onClose, onStartReposition }: { id: string; onClose: (
   const avgWeight   = herdBovines.length > 0
     ? herdBovines.reduce((s, b) => s + b.currentWeight, 0) / herdBovines.length
     : 0
-  const activeAlloc = allocations.find((a) => a.herdId === herd.id && a.active)
+  const activeAlloc = allocations.find((a) => a.herdId === herd.id && isOpenInterval(a))
   const currentDiv  = activeAlloc ? divisions.find((d) => d.id === activeAlloc.divisionId) : undefined
   const passages    = seasonPassages.filter((sp) => sp.herdId === herd.id)
   const latestGMD   = passages.length > 0 ? passages[passages.length - 1].gmd : null
@@ -508,8 +509,8 @@ function HerdDetail({ id, onClose, onStartReposition }: { id: string; onClose: (
           Reposicionar no mapa
         </Button>
         <div className="flex gap-2">
-          <Button variant="ghost" fullWidth onClick={() => navigate(`/herds/new`)}>
-            Editar rebanho
+          <Button variant="ghost" fullWidth onClick={() => navigate(`/herds/${herd.id}`)}>
+            Ver detalhes
           </Button>
           <Button
             variant="primary"

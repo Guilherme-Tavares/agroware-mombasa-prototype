@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import { ShoppingCart } from 'lucide-react'
 
 import { useFarmStore } from '@/store/useFarmStore'
+import StockRecordModal from '@/components/records/StockRecord.tsx'
 import { formatDate } from '@/utils/format'
 import { downloadCsv } from '@/utils/csv'
 import ReportScreen, { ReportFilters, ReportKpi } from '@/components/report/ReportScreen.tsx'
@@ -24,6 +25,7 @@ function startOfYear(): string { return `${new Date().getFullYear()}-01-01` }
 
 export default function PurchaseReport() {
   const farm        = useFarmStore((s) => s.farm)
+  const [open, setOpen] = useState<{ kind: 'medication' | 'feed'; id: string } | null>(null)
   const medStocks   = useFarmStore((s) => s.medicationStocks)
   const feedStocks  = useFarmStore((s) => s.feedStocks)
   const medications = useFarmStore((s) => s.medications)
@@ -102,18 +104,20 @@ export default function PurchaseReport() {
         ) : (
           <div className="flex flex-col">
             {rows.map((r) => (
-              <div key={r.id} className="flex items-center gap-3 py-2 border-b border-gray-100 last:border-0">
+              <button type="button" key={r.id} onClick={() => setOpen({ kind: r.group === 'sanitario' ? 'medication' : 'feed', id: r.id })} className="w-full text-left flex items-center gap-3 py-2 px-2 -mx-2 rounded-lg border-b border-gray-100 last:border-0 hover:bg-gray-50 transition-colors">
                 <span className="text-caption text-gray-400 w-20 shrink-0">{formatDate(r.date)}</span>
                 <div className="flex-1 min-w-0">
                   <p className="text-caption text-gray-900 truncate">{r.name}</p>
                   <Badge variant="neutral" size="sm">{r.kind}</Badge>
                 </div>
                 <span className="font-data text-caption text-gray-900 tabular-nums shrink-0">{r.quantity} {r.unit}</span>
-              </div>
+              </button>
             ))}
           </div>
         )}
       </div>
+      <StockRecordModal kind="medication" id={open?.kind === 'medication' ? open.id : null} onClose={() => setOpen(null)} />
+      <StockRecordModal kind="feed" id={open?.kind === 'feed' ? open.id : null} onClose={() => setOpen(null)} />
     </ReportScreen>
   )
 }

@@ -4,9 +4,10 @@ import { useNavigate, useParams } from 'react-router-dom'
 import { useFarmStore } from '@/store/useFarmStore'
 import { useAccess } from '@/hooks/useAccess'
 import { useToast } from '@/hooks/useToast'
-import FormScreen, { FormSection } from '@/components/form/FormScreen.tsx'
+import FormScreen, { FormSection, MoreDetailsSection } from '@/components/form/FormScreen.tsx'
 import Input from '@/components/ui/Input.tsx'
 import Select from '@/components/ui/Select.tsx'
+import Textarea from '@/components/ui/Textarea.tsx'
 import type { SelectOption } from '@/components/ui/Select.tsx'
 import type { FeedType } from '@/types/domain'
 
@@ -59,6 +60,13 @@ export default function FeedRegister() {
     return e
   }
 
+  // Atributos da v2.6: fabricante e observações.
+  const [extra, setExtra] = useState({
+    manufacturer: existing?.manufacturer ?? '',
+    notes: existing?.notes ?? '',
+  })
+  const setX = (k: keyof typeof extra, v: string) => setExtra((x) => ({ ...x, [k]: v }))
+
   const errors = validate(fields)
   const errorCount = Object.keys(errors).length
 
@@ -76,6 +84,8 @@ export default function FeedRegister() {
         name: fields.name.trim(),
         type: fields.type as FeedType,
         proteinPercentage: fields.protein ? Number(fields.protein) : undefined,
+        manufacturer: extra.manufacturer.trim() || undefined,
+        notes: extra.notes.trim() || undefined,
       }
       if (isEdit && id) {
         updateFeed(id, { ...common, updatedAt: now })
@@ -142,6 +152,11 @@ export default function FeedRegister() {
           />
         </div>
       </FormSection>
+
+      <MoreDetailsSection defaultOpen={!!(existing?.manufacturer || existing?.notes)} hint="Fabricante e observações">
+        <Input label="Fabricante" value={extra.manufacturer} onChange={(e) => setX('manufacturer', e.target.value)} />
+        <Textarea label="Observações" rows={3} value={extra.notes} onChange={(e) => setX('notes', e.target.value)} />
+      </MoreDetailsSection>
     </FormScreen>
   )
 }

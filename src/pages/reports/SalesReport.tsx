@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import { Tag } from 'lucide-react'
 
 import { useFarmStore } from '@/store/useFarmStore'
+import { useNavigate } from 'react-router-dom'
 import { kgToArroba } from '@/domain/weight'
 import { formatDate, formatCurrency, formatWeight, formatArrobas } from '@/utils/format'
 import { downloadCsv } from '@/utils/csv'
@@ -13,6 +14,7 @@ function startOfYear(): string { return `${new Date().getFullYear()}-01-01` }
 
 export default function SalesReport() {
   const farm     = useFarmStore((s) => s.farm)
+  const navigate = useNavigate()
   const sales    = useFarmStore((s) => s.sales)
   const saleLots = useFarmStore((s) => s.saleLots)
   const clients  = useFarmStore((s) => s.clients)
@@ -71,14 +73,14 @@ export default function SalesReport() {
         ) : (
           <div className="flex flex-col">
             {rows.map((s) => (
-              <div key={s.id} className="flex items-center gap-3 py-2 border-b border-gray-100 last:border-0">
+              <button type="button" key={s.id} onClick={() => navigate(`/sales/${s.id}`)} className="w-full text-left flex items-center gap-3 py-2 px-2 -mx-2 rounded-lg border-b border-gray-100 last:border-0 hover:bg-gray-50 transition-colors">
                 <span className="text-caption text-gray-400 w-20 shrink-0">{formatDate(s.date)}</span>
                 <div className="flex-1 min-w-0">
                   <p className="text-caption text-gray-900 truncate">{clientName(s.clientId) || s.code}</p>
                   <p className="text-[11px] text-gray-400">{s.totalWeightKg != null ? formatWeight(s.totalWeightKg) : '—'}</p>
                 </div>
                 <span className="font-data text-caption text-gray-900 tabular-nums shrink-0">{formatCurrency(s.totalValue ?? 0)}</span>
-              </div>
+              </button>
             ))}
           </div>
         )}

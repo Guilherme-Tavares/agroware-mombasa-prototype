@@ -2,7 +2,6 @@ import { useMemo, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { motion } from 'framer-motion'
 import { ChevronLeft, DollarSign, Pencil, Trash2, RotateCcw, Receipt } from 'lucide-react'
-import type { ReactNode } from 'react'
 
 import { useFarmStore } from '@/store/useFarmStore'
 import { useAccess } from '@/hooks/useAccess'
@@ -14,15 +13,7 @@ import Button from '@/components/ui/Button.tsx'
 import Badge from '@/components/ui/Badge.tsx'
 import Modal from '@/components/ui/Modal.tsx'
 import EmptyState from '@/components/ui/EmptyState.tsx'
-
-function DataRow({ label, value }: { label: string; value: ReactNode }) {
-  return (
-    <div className="flex items-center justify-between py-2 border-b border-gray-100 last:border-0">
-      <span className="text-caption text-gray-400">{label}</span>
-      <span className="text-caption font-medium text-gray-900 text-right">{value}</span>
-    </div>
-  )
-}
+import { AuditFooter, DetailRow as DataRow } from '@/components/detail/DetailView.tsx'
 
 export default function ExpenseCategoryDetail() {
   const navigate = useNavigate()
@@ -149,6 +140,7 @@ export default function ExpenseCategoryDetail() {
           classificadas são preservadas e ela pode ser restaurada depois.
         </p>
       </Modal>
+      <AuditFooter createdAt={category.createdAt} updatedAt={category.updatedAt} className="mt-2 pb-4" />
     </motion.div>
   )
 }

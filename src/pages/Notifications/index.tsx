@@ -28,7 +28,30 @@ export default function Notifications() {
   const markDismissed = useFarmStore((s) => s.markNotificationDismissed)
   const markAllRead = useFarmStore((s) => s.markAllNotificationsRead)
 
+  const medicationStocks = useFarmStore((s) => s.medicationStocks)
+  const feedStocks = useFarmStore((s) => s.feedStocks)
+
   const [includeResolved, setIncludeResolved] = useState(false)
+
+  // O detalhe de uma notificação é o registro que a gerou (Etapa 4).
+  function targetOf(n: { referenceType?: string; referenceId?: string }): string | null {
+    if (!n.referenceId) return null
+    switch (n.referenceType) {
+      case 'feedTrough': return `/feed-troughs/${n.referenceId}`
+      case 'herd': return `/herds/${n.referenceId}`
+      case 'sanitaryEvent': return `/sanitary-events/${n.referenceId}`
+      case 'invitation': return '/access'
+      case 'medicationStock': {
+        const st = medicationStocks.find((x) => x.id === n.referenceId)
+        return st ? `/medications/${st.medicationId}` : '/medication-stock'
+      }
+      case 'feedStock': {
+        const st = feedStocks.find((x) => x.id === n.referenceId)
+        return st ? `/feeds/${st.feedId}` : '/feed-stock'
+      }
+      default: return null
+    }
+  }
 
   // Recalcula as condições ao abrir a tela.
   useEffect(() => { reconcile() }, [reconcile])
@@ -87,6 +110,7 @@ export default function Notifications() {
           <AnimatePresence initial={false}>
             {items.map((n) => {
               const sev = SEVERITY[n.severity] ?? SEVERITY.informativo
+              const target = targetOf(n)
               return (
                 <motion.div
                   key={n.id}
@@ -103,17 +127,23 @@ export default function Notifications() {
                   <span className={cn('w-9 h-9 rounded-lg flex items-center justify-center shrink-0', sev.ring)}>
                     {sev.icon}
                   </span>
-                  <div className="flex-1 min-w-0">
+                  <button
+                    type="button"
+                    disabled={!target}
+                    onClick={() => { if (!target) return; if (!n.read) markRead(n.id); navigate(target) }}
+                    className={cn('flex-1 min-w-0 text-left', target && 'cursor-pointer group')}
+                    aria-label={target ? `Abrir: ${n.title}` : undefined}
+                  >
                     <div className="flex items-center gap-2">
                       {!n.read && !n.resolved && <span className={cn('w-2 h-2 rounded-full shrink-0', sev.dot)} />}
-                      <p className="text-body font-medium text-gray-900 truncate">{n.title}</p>
+                      <p className="text-body font-medium text-gray-900 truncate group-hover:text-primary">{n.title}</p>
                     </div>
                     <p className="text-caption text-gray-500">{n.message}</p>
                     <p className="text-[11px] text-gray-300 mt-0.5">
                       {n.createdAt ? formatRelativeDate(n.createdAt) : ''}
                       {n.resolved && ' · resolvida'}
                     </p>
-                  </div>
+                  </button>
                   {!n.resolved && (
                     <div className="flex items-center gap-1 shrink-0">
                       {!n.read && (

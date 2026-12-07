@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import { Droplets } from 'lucide-react'
 
 import { useFarmStore } from '@/store/useFarmStore'
+import RefillRecordModal from '@/components/records/RefillRecord.tsx'
 import { formatDate } from '@/utils/format'
 import { downloadCsv } from '@/utils/csv'
 import ReportScreen, { ReportFilters, ReportKpi } from '@/components/report/ReportScreen.tsx'
@@ -13,6 +14,7 @@ function startOfYear(): string { return `${new Date().getFullYear()}-01-01` }
 
 export default function RefillReport() {
   const farm        = useFarmStore((s) => s.farm)
+  const [openId, setOpenId] = useState<string | null>(null)
   const feedTroughs = useFarmStore((s) => s.feedTroughs)
   const refills     = useFarmStore((s) => s.feedTroughRefills)
   const divisions   = useFarmStore((s) => s.divisions)
@@ -71,18 +73,19 @@ export default function RefillReport() {
         ) : (
           <div className="flex flex-col">
             {rows.map((r) => (
-              <div key={r.key} className="flex items-center gap-3 py-2 border-b border-gray-100 last:border-0">
+              <button type="button" key={r.key} onClick={() => setOpenId(r.key)} className="w-full text-left flex items-center gap-3 py-2 px-2 -mx-2 rounded-lg border-b border-gray-100 last:border-0 hover:bg-gray-50 transition-colors">
                 <span className="text-caption text-gray-400 w-20 shrink-0">{formatDate(r.date)}</span>
                 <div className="flex-1 min-w-0">
                   <p className="text-caption text-gray-900 truncate">{troughLabel(r.troughId)}</p>
                   <p className="text-[11px] text-gray-400 truncate">{feedName(r.feedId)}</p>
                 </div>
                 <span className="font-data text-caption text-gray-900 tabular-nums shrink-0">{r.amount} kg</span>
-              </div>
+              </button>
             ))}
           </div>
         )}
       </div>
+      <RefillRecordModal id={openId} onClose={() => setOpenId(null)} />
     </ReportScreen>
   )
 }

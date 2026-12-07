@@ -6,9 +6,10 @@ import { useAccess } from '@/hooks/useAccess'
 import { useToast } from '@/hooks/useToast'
 import { polygonCentroid, geoCentroid } from '@/domain/geometry'
 import { troughStatus } from '@/domain/feedTrough'
-import FormScreen, { FormSection } from '@/components/form/FormScreen.tsx'
+import FormScreen, { FormSection, MoreDetailsSection } from '@/components/form/FormScreen.tsx'
 import Input from '@/components/ui/Input.tsx'
 import Select from '@/components/ui/Select.tsx'
+import Textarea from '@/components/ui/Textarea.tsx'
 import type { SelectOption } from '@/components/ui/Select.tsx'
 import type { TroughMaterial } from '@/types/domain'
 import { todayISO } from '@/utils/dates'
@@ -73,6 +74,13 @@ export default function TroughRegister() {
     return e
   }
 
+  // Atributos da v2.6: cobertura e observações.
+  const [extra, setExtra] = useState({
+    covered: existing?.covered == null ? '' : existing.covered ? 'sim' : 'nao',
+    notes: existing?.notes ?? '',
+  })
+  const setX = (k: keyof typeof extra, v: string) => setExtra((x) => ({ ...x, [k]: v }))
+
   const errors = validate(fields)
   const errorCount = Object.keys(errors).length
 
@@ -105,6 +113,8 @@ export default function TroughRegister() {
         ...(levelAdjusted ? { currentAmount } : {}),
         currentFeedId: fields.currentFeedId || undefined,
         consumptionRate: fields.consumptionRate ? Number(fields.consumptionRate) : 0,
+        covered: extra.covered ? extra.covered === 'sim' : undefined,
+        notes: extra.notes.trim() || undefined,
       }
 
       if (isEdit && id) {
@@ -232,6 +242,17 @@ export default function TroughRegister() {
           />
         </div>
       </FormSection>
+
+      <MoreDetailsSection defaultOpen={existing?.covered != null || !!existing?.notes} hint="Cobertura e observações">
+        <Select
+          label="Coberto"
+          value={extra.covered}
+          placeholder=""
+          options={[{ value: '', label: 'Não informado' }, { value: 'sim', label: 'Sim' }, { value: 'nao', label: 'Não' }]}
+          onChange={(e) => setX('covered', e.target.value)}
+        />
+        <Textarea label="Observações" rows={3} value={extra.notes} onChange={(e) => setX('notes', e.target.value)} />
+      </MoreDetailsSection>
     </FormScreen>
   )
 }

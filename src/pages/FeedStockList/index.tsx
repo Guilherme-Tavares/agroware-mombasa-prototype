@@ -9,6 +9,7 @@ import { cn } from '@/utils/cn'
 import ConsultScreen from '@/components/consult/ConsultScreen.tsx'
 import Badge from '@/components/ui/Badge.tsx'
 import EmptyState from '@/components/ui/EmptyState.tsx'
+import StockRecordModal from '@/components/records/StockRecord.tsx'
 
 export default function FeedStockList() {
   const navigate = useNavigate()
@@ -19,6 +20,7 @@ export default function FeedStockList() {
 
   const [search, setSearch] = useState('')
   const [showInactive, setShowInactive] = useState(false)
+  const [openId, setOpenId] = useState<string | null>(null)
 
   const feedName = (id: string) => feeds.find((f) => f.id === id)?.name ?? 'Alimento'
 
@@ -59,7 +61,7 @@ export default function FeedStockList() {
               <motion.button
                 key={s.id}
                 layout
-                onClick={() => navigate(`/feeds/${s.feedId}`)}
+                onClick={() => setOpenId(s.id)}
                 className="flex items-center gap-3 p-3 rounded-xl border border-gray-100 bg-white text-left hover:border-gray-200 hover:shadow-sm transition-colors"
               >
                 <span className={cn('w-10 h-10 rounded-lg flex items-center justify-center shrink-0', low ? 'bg-alert-bg text-alert-dark' : 'bg-gray-100 text-gray-400')}>
@@ -77,6 +79,7 @@ export default function FeedStockList() {
           })}
         </div>
       )}
+      <StockRecordModal kind="feed" id={openId} onClose={() => setOpenId(null)} />
     </ConsultScreen>
   )
 }

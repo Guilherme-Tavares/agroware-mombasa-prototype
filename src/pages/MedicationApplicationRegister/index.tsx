@@ -6,11 +6,13 @@ import { useFarmStore } from '@/store/useFarmStore'
 import { isBovineActive } from '@/domain/bovine'
 import { useAccess } from '@/hooks/useAccess'
 import { useToast } from '@/hooks/useToast'
-import FormScreen, { FormSection } from '@/components/form/FormScreen.tsx'
+import FormScreen, { FormSection, MoreDetailsSection } from '@/components/form/FormScreen.tsx'
 import Input from '@/components/ui/Input.tsx'
 import Select from '@/components/ui/Select.tsx'
+import Textarea from '@/components/ui/Textarea.tsx'
 import type { SelectOption } from '@/components/ui/Select.tsx'
-import type { MedicationApplication, DoseUnit } from '@/types/domain'
+import type { AdministrationRoute, MedicationApplication, DoseUnit } from '@/types/domain'
+import { ADMINISTRATION_ROUTE_LABEL, labelOptions } from '@/utils/labels'
 import { todayISO } from '@/utils/dates'
 
 interface Fields {
@@ -57,6 +59,11 @@ export default function MedicationApplicationRegister() {
     return e
   }
 
+  // Atributos da v2.6: via (vazia usa a do medicamento), motivo e observações.
+  const [extra, setExtra] = useState({ route: '', reason: '', notes: '' })
+  const setX = (k: keyof typeof extra, v: string) => setExtra((x) => ({ ...x, [k]: v }))
+  const selectedMed = medications.find((m) => m.id === fields.medicationId)
+
   const errors = validate(fields)
   const errorCount = Object.keys(errors).length
   const set = (k: FieldKey, v: string) => setFields((f) => ({ ...f, [k]: v }))
@@ -91,6 +98,9 @@ export default function MedicationApplicationRegister() {
         appliedAt: `${fields.date}T00:00:00`,
         dose: Number(fields.dose),
         doseUnit: fields.doseUnit as DoseUnit,
+        route: (extra.route || undefined) as AdministrationRoute | undefined,
+        reason: extra.reason.trim() || undefined,
+        notes: extra.notes.trim() || undefined,
         active: true,
         createdAt: now,
         updatedAt: now,
@@ -190,6 +200,21 @@ export default function MedicationApplicationRegister() {
           </div>
         )}
       </FormSection>
+
+      <MoreDetailsSection hint="Via de aplicação, motivo e observações">
+        <Select
+          label="Via de aplicação"
+          value={extra.route}
+          placeholder=""
+          options={[
+            { value: '', label: selectedMed?.route ? `Do medicamento (${ADMINISTRATION_ROUTE_LABEL[selectedMed.route]})` : 'Não informada' },
+            ...labelOptions(ADMINISTRATION_ROUTE_LABEL),
+          ]}
+          onChange={(e) => setX('route', e.target.value)}
+        />
+        <Input label="Motivo" value={extra.reason} onChange={(e) => setX('reason', e.target.value)} helperText="Ex: vermifugação de rotina, tratamento de miíase" />
+        <Textarea label="Observações" rows={3} value={extra.notes} onChange={(e) => setX('notes', e.target.value)} />
+      </MoreDetailsSection>
     </FormScreen>
   )
 }

@@ -56,7 +56,9 @@ export default function Select({
             className,
           )}
         >
-          {placeholder && (
+          {/* Sem placeholder quando as opções já têm uma vazia ("Sem rebanho"):
+              o navegador escolheria o placeholder desabilitado para o valor ''. */}
+          {placeholder && !options.some((o) => o.value === '') && (
             <option value="" disabled>
               {placeholder}
             </option>

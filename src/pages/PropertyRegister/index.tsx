@@ -3,8 +3,9 @@ import { useNavigate, useParams } from 'react-router-dom'
 
 import { useFarmStore } from '@/store/useFarmStore'
 import { useToast } from '@/hooks/useToast'
-import FormScreen, { FormSection } from '@/components/form/FormScreen.tsx'
+import FormScreen, { FormSection, MoreDetailsSection } from '@/components/form/FormScreen.tsx'
 import Input from '@/components/ui/Input.tsx'
+import Textarea from '@/components/ui/Textarea.tsx'
 
 interface Fields {
   name: string
@@ -46,6 +47,10 @@ export default function PropertyRegister() {
     totalArea: existing?.totalArea != null ? String(existing.totalArea) : '',
   })
 
+  // Atributos da v2.6: CAR e observações. Localização de referência fica na Etapa 6.
+  const [extra, setExtra] = useState({ carCode: existing?.carCode ?? '', notes: existing?.notes ?? '' })
+  const setX = (k: keyof typeof extra, v: string) => setExtra((x) => ({ ...x, [k]: v }))
+
   const errors = validate(fields)
   const errorCount = Object.keys(errors).length
 
@@ -64,6 +69,8 @@ export default function PropertyRegister() {
         city: fields.city.trim(),
         state: fields.uf.trim().toUpperCase(),
         totalArea: fields.totalArea ? Number(fields.totalArea) : 0,
+        carCode: extra.carCode.trim() || undefined,
+        notes: extra.notes.trim() || undefined,
       }
       if (isEdit && id) {
         updateProperty(id, { ...common, updatedAt: now })
@@ -145,6 +152,11 @@ export default function PropertyRegister() {
           helperText="Opcional — pode ser calculada ao demarcar"
         />
       </FormSection>
+
+      <MoreDetailsSection defaultOpen={!!(existing?.carCode || existing?.notes)} hint="Código do CAR e observações">
+        <Input label="Código do CAR" value={extra.carCode} onChange={(e) => setX('carCode', e.target.value)} helperText="Cadastro Ambiental Rural, se houver" />
+        <Textarea label="Observações" rows={3} value={extra.notes} onChange={(e) => setX('notes', e.target.value)} />
+      </MoreDetailsSection>
     </FormScreen>
   )
 }

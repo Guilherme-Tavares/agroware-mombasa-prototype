@@ -158,3 +158,18 @@ export function migrateToV3<S extends FarmStateV3Slice>(state: S): S {
 
   return state
 }
+
+/**
+ * v5 (Etapa 4): lotação encerrada deixa de usar `active: false`. Até a v4,
+ * encerrar uma lotação marcava `active: false` junto da data de fim; agora
+ * `active` é só a exclusão lógica e "aberta" é não ter data de fim. Como não
+ * havia remoção de lotação antes da v5, toda lotação inativa com data de fim
+ * era só encerrada e volta a ativa.
+ */
+export function migrateToV5<S extends { allocations?: { active?: boolean; endDate?: string }[] }>(state: S): S {
+  if (!state.allocations) return state
+  return {
+    ...state,
+    allocations: state.allocations.map((a) => (a.active === false && a.endDate ? { ...a, active: true } : a)),
+  }
+}

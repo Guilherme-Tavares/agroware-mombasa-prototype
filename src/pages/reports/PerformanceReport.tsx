@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import { TrendingUp } from 'lucide-react'
 
 import { useFarmStore } from '@/store/useFarmStore'
+import PassageRecordModal from '@/components/records/PassageRecord.tsx'
 import { formatGMD } from '@/utils/format'
 import { downloadCsv } from '@/utils/csv'
 import ReportScreen, { ReportFilters, ReportKpi } from '@/components/report/ReportScreen.tsx'
@@ -10,6 +11,7 @@ import Badge from '@/components/ui/Badge.tsx'
 
 export default function PerformanceReport() {
   const farm     = useFarmStore((s) => s.farm)
+  const [openId, setOpenId] = useState<string | null>(null)
   const passages = useFarmStore((s) => s.seasonPassages)
   const herds    = useFarmStore((s) => s.herds)
   const seasons  = useFarmStore((s) => s.seasons)
@@ -65,17 +67,18 @@ export default function PerformanceReport() {
         ) : (
           <div className="flex flex-col">
             {rows.map((p) => (
-              <div key={p.id} className="flex items-center gap-3 py-2 border-b border-gray-100 last:border-0">
+              <button type="button" key={p.id} onClick={() => setOpenId(p.id)} className="w-full text-left flex items-center gap-3 py-2 px-2 -mx-2 rounded-lg border-b border-gray-100 last:border-0 hover:bg-gray-50 transition-colors">
                 <div className="flex-1 min-w-0">
                   <p className="text-caption text-gray-900 truncate">{herdName(p.herdId)}</p>
                   <p className="text-[11px] text-gray-400 truncate">{seasonName(p.seasonId)} · {p.initialWeight}→{p.finalWeight} kg · {p.days} dias</p>
                 </div>
                 <Badge variant="ok" size="sm">{formatGMD(p.gmd)}</Badge>
-              </div>
+              </button>
             ))}
           </div>
         )}
       </div>
+      <PassageRecordModal id={openId} onClose={() => setOpenId(null)} />
     </ReportScreen>
   )
 }

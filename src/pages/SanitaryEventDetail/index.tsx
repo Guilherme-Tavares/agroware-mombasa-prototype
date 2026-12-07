@@ -2,7 +2,6 @@ import { useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { motion } from 'framer-motion'
 import { ChevronLeft, Stethoscope, Pencil, Trash2, RotateCcw, Check, Ban } from 'lucide-react'
-import type { ReactNode } from 'react'
 
 import { useFarmStore } from '@/store/useFarmStore'
 import { useAccess } from '@/hooks/useAccess'
@@ -13,15 +12,7 @@ import Button from '@/components/ui/Button.tsx'
 import Badge from '@/components/ui/Badge.tsx'
 import Modal from '@/components/ui/Modal.tsx'
 import EmptyState from '@/components/ui/EmptyState.tsx'
-
-function DataRow({ label, value }: { label: string; value: ReactNode }) {
-  return (
-    <div className="flex items-center justify-between py-2 border-b border-gray-100 last:border-0">
-      <span className="text-caption text-gray-400">{label}</span>
-      <span className="text-caption font-medium text-gray-900 text-right">{value}</span>
-    </div>
-  )
-}
+import { AuditFooter, DetailRow as DataRow } from '@/components/detail/DetailView.tsx'
 
 const STATUS_VARIANT: Record<string, 'warning' | 'ok' | 'neutral'> = {
   pendente: 'warning', executado: 'ok', cancelado: 'neutral',
@@ -99,7 +90,7 @@ export default function SanitaryEventDetail() {
       <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5">
         <DataRow label="Data programada" value={formatDate(event.scheduledDate)} />
         <DataRow label="Alvo" value={target} />
-        <DataRow label="Medicamento" value={med?.commercialName ?? '—'} />
+        <DataRow label="Medicamento" value={med?.commercialName } />
         {event.executionDate && <DataRow label="Executado em" value={formatDate(event.executionDate)} />}
         {event.notes && <DataRow label="Observações" value={event.notes} />}
       </div>
@@ -147,6 +138,7 @@ export default function SanitaryEventDetail() {
           O evento será desativado por <strong>exclusão lógica</strong> e pode ser restaurado depois.
         </p>
       </Modal>
+      <AuditFooter createdAt={event.createdAt} updatedAt={event.updatedAt} className="mt-2 pb-4" />
     </motion.div>
   )
 }

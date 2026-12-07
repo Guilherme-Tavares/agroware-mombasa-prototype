@@ -2,7 +2,6 @@ import { useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { motion } from 'framer-motion'
 import { ChevronLeft, ListTodo, Pencil, Trash2, RotateCcw, Check, Ban } from 'lucide-react'
-import type { ReactNode } from 'react'
 
 import { useFarmStore } from '@/store/useFarmStore'
 import { useAccess } from '@/hooks/useAccess'
@@ -13,15 +12,7 @@ import Button from '@/components/ui/Button.tsx'
 import Badge from '@/components/ui/Badge.tsx'
 import Modal from '@/components/ui/Modal.tsx'
 import EmptyState from '@/components/ui/EmptyState.tsx'
-
-function DataRow({ label, value }: { label: string; value: ReactNode }) {
-  return (
-    <div className="flex items-center justify-between py-2 border-b border-gray-100 last:border-0">
-      <span className="text-caption text-gray-400">{label}</span>
-      <span className="text-caption font-medium text-gray-900 text-right">{value}</span>
-    </div>
-  )
-}
+import { AuditFooter, DetailRow as DataRow } from '@/components/detail/DetailView.tsx'
 
 const STATUS_VARIANT: Record<string, 'warning' | 'ok' | 'neutral'> = {
   pendente: 'warning', concluida: 'ok', cancelada: 'neutral',
@@ -83,7 +74,7 @@ export default function TaskDetail() {
 
       <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5">
         <DataRow label="Status" value={<Badge variant={STATUS_VARIANT[task.status] ?? 'neutral'} size="sm">{TASK_STATUS_LABEL[task.status] ?? task.status}</Badge>} />
-        <DataRow label="Data prevista" value={task.dueDate ? formatDate(task.dueDate) : '—'} />
+        <DataRow label="Data prevista" value={task.dueDate ? formatDate(task.dueDate) : undefined} />
         {division && <DataRow label="Divisão" value={division.name} />}
         {herd && <DataRow label="Rebanho" value={herd.name} />}
         {task.description && <DataRow label="Descrição" value={task.description} />}
@@ -124,6 +115,7 @@ export default function TaskDetail() {
           A tarefa será desativada por <strong>exclusão lógica</strong> e pode ser restaurada depois.
         </p>
       </Modal>
+      <AuditFooter createdAt={task.createdAt} updatedAt={task.updatedAt} className="mt-2 pb-4" />
     </motion.div>
   )
 }

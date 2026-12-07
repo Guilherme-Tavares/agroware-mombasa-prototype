@@ -2,7 +2,6 @@ import { useMemo } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { motion } from 'framer-motion'
 import { ChevronLeft, MapPinned, Pencil, Crown, CheckCircle2, MapPin } from 'lucide-react'
-import type { ReactNode } from 'react'
 
 import { useFarmStore } from '@/store/useFarmStore'
 import { useToast } from '@/hooks/useToast'
@@ -10,15 +9,7 @@ import { formatArea } from '@/utils/format'
 import Button from '@/components/ui/Button.tsx'
 import Badge from '@/components/ui/Badge.tsx'
 import EmptyState from '@/components/ui/EmptyState.tsx'
-
-function DataRow({ label, value }: { label: string; value: ReactNode }) {
-  return (
-    <div className="flex items-center justify-between py-2 border-b border-gray-100 last:border-0">
-      <span className="text-caption text-gray-400">{label}</span>
-      <span className="text-caption font-medium text-gray-900 text-right">{value}</span>
-    </div>
-  )
-}
+import { AuditFooter, DetailRow as DataRow, MoreDetails } from '@/components/detail/DetailView.tsx'
 
 export default function PropertyDetail() {
   const navigate = useNavigate()
@@ -91,6 +82,16 @@ export default function PropertyDetail() {
         {farm.mapBaseCapturedAt && <DataRow label="Mapa offline" value="Capturado" />}
       </div>
 
+      <div className="mt-4">
+        <MoreDetails rows={[
+          ['Código CAR', farm.carCode],
+          ['Localização de referência', farm.referenceLocation],
+          ['Ponto de referência', farm.referencePoint ? `${farm.referencePoint.lat.toFixed(6)}, ${farm.referencePoint.lng.toFixed(6)}` : undefined],
+          ['Perímetro', farm.perimeter ? `${Math.round(farm.perimeter).toLocaleString('pt-BR')} m` : undefined],
+          ['Observações', farm.notes],
+        ]} />
+      </div>
+
       <div className="mt-4 flex flex-col gap-2">
         {!isActive && (
           <Button variant="secondary" icon={<CheckCircle2 size={15} />} onClick={() => { setActiveProperty(farm.id); toast.success(`${farm.name} é a propriedade ativa.`) }}>
@@ -119,6 +120,7 @@ export default function PropertyDetail() {
         A posse é imutável (muda só por transferência) e a propriedade não pode ser
         apagada por outro usuário — por isso não há remoção aqui.
       </p>
+      <AuditFooter createdAt={farm.createdAt} updatedAt={farm.updatedAt} className="mt-2 pb-4" />
     </motion.div>
   )
 }

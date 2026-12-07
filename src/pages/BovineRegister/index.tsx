@@ -5,11 +5,13 @@ import { Camera, X } from 'lucide-react'
 import { useFarmStore } from '@/store/useFarmStore'
 import { useAccess } from '@/hooks/useAccess'
 import { useToast } from '@/hooks/useToast'
-import FormScreen, { FormSection } from '@/components/form/FormScreen.tsx'
+import FormScreen, { FormSection, MoreDetailsSection } from '@/components/form/FormScreen.tsx'
+import Textarea from '@/components/ui/Textarea.tsx'
+import { BOVINE_CATEGORY_LABEL, labelOptions } from '@/utils/labels'
 import Input from '@/components/ui/Input.tsx'
 import Select from '@/components/ui/Select.tsx'
 import type { SelectOption } from '@/components/ui/Select.tsx'
-import type { Bovine, BovineOrigin, BovineSex } from '@/types/domain'
+import type { Bovine, BovineCategory, BovineOrigin, BovineSex } from '@/types/domain'
 import { todayISO } from '@/utils/dates'
 
 interface Fields {
@@ -59,6 +61,7 @@ export default function BovineRegister() {
   const herds        = useFarmStore((s) => s.herds)
   const existing     = useFarmStore((s) => s.bovines.find((b) => b.id === id))
   const addBovine    = useFarmStore((s) => s.addBovine)
+  const setBovineMembership = useFarmStore((s) => s.setBovineMembership)
   const updateBovine = useFarmStore((s) => s.updateBovine)
   const toast        = useToast()
   const { can }      = useAccess()
@@ -82,6 +85,20 @@ export default function BovineRegister() {
     origin:        existing?.origin             ?? '',
     herdId:        existing?.herdId             ?? '',
   })
+
+  // Atributos da v2.6, na seção recolhível "Mais detalhes".
+  const [extra, setExtra] = useState({
+    category: existing?.category ?? '',
+    coatColor: existing?.coatColor ?? '',
+    brandMark: existing?.brandMark ?? '',
+    provenance: existing?.provenance ?? '',
+    entryDate: existing?.entryDate ?? '',
+    entryWeight: existing?.entryWeightKg != null ? String(existing.entryWeightKg) : '',
+    acquisitionValue: existing?.acquisitionValue != null ? String(existing.acquisitionValue) : '',
+    notes: existing?.notes ?? '',
+  })
+  const setX = (k: keyof typeof extra, v: string) => setExtra((x) => ({ ...x, [k]: v }))
+  const hasExtra = Object.values(extra).some((v) => v !== '')
 
   const errors = validate(fields)
   const errorCount = Object.keys(errors).length
@@ -121,24 +138,45 @@ export default function BovineRegister() {
       currentWeight: Number(fields.currentWeight),
       lastWeighDate: fields.lastWeighDate,
       origin:        fields.origin as BovineOrigin,
-      herdId:        fields.herdId || undefined,
       photoBase64:   photo,
+      category:         (extra.category || undefined) as BovineCategory | undefined,
+      coatColor:        extra.coatColor.trim() || undefined,
+      brandMark:        extra.brandMark.trim() || undefined,
+      provenance:       extra.provenance.trim() || undefined,
+      acquisitionValue: Number(extra.acquisitionValue) > 0 ? Number(extra.acquisitionValue) : undefined,
+      notes:            extra.notes.trim() || undefined,
     }
+    // Rebanho: muda pelo pertencimento (abre um e encerra o anterior), que
+    // mantém o cache `herdId` do bovino. Antes da Etapa 4 o cadastro gravava o
+    // `herdId` direto, sem pertencimento.
+    const herdId = fields.herdId || null
 
     if (isEdit && id) {
-      updateBovine(id, { ...common, updatedAt: now })
+      updateBovine(id, {
+        ...common,
+        entryDate: extra.entryDate || undefined,
+        entryWeightKg: Number(extra.entryWeight) > 0 ? Number(extra.entryWeight) : undefined,
+        updatedAt: now,
+      })
+      if ((existing?.herdId ?? null) !== herdId) {
+        setBovineMembership(id, herdId, { startDate: today, entryWeightKg: common.currentWeight })
+      }
       toast.success('Bovino atualizado com sucesso')
     } else {
       const bovine: Bovine = {
         id: crypto.randomUUID(),
         propertyId: farm?.id,
         ...common,
+        // Sem dados de entrada informados, a entrada é o peso do cadastro.
+        entryDate: extra.entryDate || fields.lastWeighDate,
+        entryWeightKg: Number(extra.entryWeight) > 0 ? Number(extra.entryWeight) : common.currentWeight,
         status: 'ativo',
         active: true,
         createdAt: now,
         updatedAt: now,
       }
       addBovine(bovine)
+      if (herdId) setBovineMembership(bovine.id, herdId, { startDate: extra.entryDate || today, entryWeightKg: common.currentWeight })
       toast.success('Bovino cadastrado com sucesso')
     }
 
@@ -306,6 +344,24 @@ export default function BovineRegister() {
           </div>
         )}
       </FormSection>
+
+      <MoreDetailsSection defaultOpen={isEdit && hasExtra} hint="Categoria, pelagem, marca, procedência, entrada e aquisição">
+        <div className="grid grid-cols-2 gap-4">
+          <Select label="Categoria" value={extra.category} options={[{ value: '', label: 'Não informada' }, ...labelOptions(BOVINE_CATEGORY_LABEL)]} onChange={(e) => setX('category', e.target.value)} />
+          <Input label="Pelagem" value={extra.coatColor} onChange={(e) => setX('coatColor', e.target.value)} />
+        </div>
+        <div className="grid grid-cols-2 gap-4">
+          <Input label="Marca a ferro" value={extra.brandMark} onChange={(e) => setX('brandMark', e.target.value)} />
+          <Input label="Procedência" value={extra.provenance} onChange={(e) => setX('provenance', e.target.value)} helperText="Fazenda, leilão ou vendedor" />
+        </div>
+        <div className="grid grid-cols-2 gap-4">
+          <Input label="Data de entrada" type="date" max={today} value={extra.entryDate} onChange={(e) => setX('entryDate', e.target.value)} />
+          <Input label="Peso de entrada (kg)" type="number" min="0" step="0.1" value={extra.entryWeight} onChange={(e) => setX('entryWeight', e.target.value)} />
+        </div>
+        {!isEdit && <p className="text-caption text-gray-400 -mt-2">Se ficarem vazios, a entrada é o peso e a data informados em Peso.</p>}
+        <Input label="Valor de aquisição (R$)" type="number" min="0" step="0.01" value={extra.acquisitionValue} onChange={(e) => setX('acquisitionValue', e.target.value)} />
+        <Textarea label="Observações" rows={2} value={extra.notes} onChange={(e) => setX('notes', e.target.value)} />
+      </MoreDetailsSection>
     </FormScreen>
   )
 }

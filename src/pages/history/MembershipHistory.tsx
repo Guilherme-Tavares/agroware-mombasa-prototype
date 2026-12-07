@@ -2,8 +2,10 @@ import { useMemo, useState } from 'react'
 import { Link2 } from 'lucide-react'
 
 import { useFarmStore } from '@/store/useFarmStore'
+import { isOpenInterval } from '@/domain/intervals'
 import { formatDate, formatWeight } from '@/utils/format'
-import HistoryScreen from '@/components/consult/HistoryScreen.tsx'
+import HistoryScreen, { HistoryRow } from '@/components/consult/HistoryScreen.tsx'
+import MembershipRecordModal from '@/components/records/MembershipRecord.tsx'
 import Badge from '@/components/ui/Badge.tsx'
 import EmptyState from '@/components/ui/EmptyState.tsx'
 
@@ -13,46 +15,53 @@ export default function MembershipHistory() {
   const bovines     = useFarmStore((s) => s.bovines)
   const herds       = useFarmStore((s) => s.herds)
   const [search, setSearch] = useState('')
+  const [showRemoved, setShowRemoved] = useState(false)
+  const [openId, setOpenId] = useState<string | null>(null)
 
-  const bovineName = (id: string) => bovines.find((b) => b.id === id)?.name ?? 'Bovino'
+  const bovineLabel = (id: string) => {
+    const b = bovines.find((x) => x.id === id)
+    return b ? `${b.name}${b.earTag ? ` · ${b.earTag}` : ''}` : 'Bovino'
+  }
   const herdName = (id: string) => herds.find((h) => h.id === id)?.name ?? 'Rebanho'
+  // Pertencimentos aos rebanhos da propriedade ativa (o bovino pode ter sido
+  // transferido depois; o histórico fica com a propriedade do rebanho).
   const inProperty = useMemo(
-    () => new Set(bovines.filter((b) => !b.propertyId || b.propertyId === farm?.id).map((b) => b.id)),
-    [bovines, farm],
+    () => new Set(herds.filter((h) => !farm || h.farmId === farm.id).map((h) => h.id)),
+    [herds, farm],
   )
 
   const rows = useMemo(() => {
     const q = search.trim().toLowerCase()
     return memberships
-      .filter((m) => inProperty.has(m.bovineId))
-      .filter((m) => !q || bovineName(m.bovineId).toLowerCase().includes(q) || herdName(m.herdId).toLowerCase().includes(q))
+      .filter((m) => inProperty.has(m.herdId) && (showRemoved || m.active !== false))
+      .filter((m) => !q || bovineLabel(m.bovineId).toLowerCase().includes(q) || herdName(m.herdId).toLowerCase().includes(q))
       .sort((a, b) => (b.startDate ?? '').localeCompare(a.startDate ?? ''))
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [memberships, inProperty, search])
+  }, [memberships, inProperty, search, showRemoved])
 
   return (
-    <HistoryScreen title="Histórico de pertencimento" count={rows.length} search={search} onSearch={setSearch} searchPlaceholder="Buscar por bovino ou rebanho...">
+    <HistoryScreen
+      title="Histórico de pertencimento" count={rows.length} search={search} onSearch={setSearch} searchPlaceholder="Buscar por bovino ou rebanho..."
+      showRemoved={showRemoved} onToggleRemoved={() => setShowRemoved((v) => !v)}
+    >
       {rows.length === 0 ? (
         <EmptyState icon={<Link2 size={28} />} title="Nenhum pertencimento" description="Os vínculos de bovinos a rebanhos aparecem aqui." />
       ) : (
         <div className="flex flex-col gap-2">
           {rows.map((m) => (
-            <div key={m.id} className="flex items-center gap-3 p-3 rounded-xl border border-gray-100 bg-white">
-              <span className="w-9 h-9 rounded-lg bg-gray-100 flex items-center justify-center shrink-0">
-                <Link2 size={16} className="text-gray-400" />
-              </span>
-              <div className="flex-1 min-w-0">
-                <p className="text-body font-medium text-gray-900 truncate">{bovineName(m.bovineId)} · {herdName(m.herdId)}</p>
-                <p className="text-caption text-gray-400 truncate">
-                  {formatDate(m.startDate)}{m.endDate ? ` — ${formatDate(m.endDate)}` : ''}
-                  {m.entryWeightKg != null ? ` · entrada ${formatWeight(m.entryWeightKg)}` : ''}
-                </p>
-              </div>
-              {!m.endDate && <Badge variant="ok" size="sm">Atual</Badge>}
-            </div>
+            <HistoryRow
+              key={m.id}
+              icon={<Link2 size={16} />}
+              primary={`${bovineLabel(m.bovineId)} · ${herdName(m.herdId)}`}
+              secondary={`${formatDate(m.startDate)}${m.endDate ? ` a ${formatDate(m.endDate)}` : ' até hoje'}${m.entryWeightKg != null ? ` · entrada ${formatWeight(m.entryWeightKg)}` : ''}`}
+              removed={m.active === false}
+              onClick={() => setOpenId(m.id)}
+              trailing={isOpenInterval(m) ? <Badge variant="ok" size="sm">Atual</Badge> : undefined}
+            />
           ))}
         </div>
       )}
+      <MembershipRecordModal id={openId} onClose={() => setOpenId(null)} />
     </HistoryScreen>
   )
 }

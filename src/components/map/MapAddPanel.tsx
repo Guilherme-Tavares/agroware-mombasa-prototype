@@ -8,6 +8,7 @@ import Input from '@/components/ui/Input.tsx'
 import Select from '@/components/ui/Select.tsx'
 import type { Division, DivisionType, Herd, HerdPurpose, FeedTrough, TroughMaterial } from '@/types/domain'
 import { todayISO } from '@/utils/dates'
+import { isOpenInterval } from '@/domain/intervals'
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -220,7 +221,7 @@ function HerdForm({ onDone }: { onDone: (herdId: string) => void }) {
           <p className="text-caption text-gray-400 mb-2 uppercase tracking-wide font-medium">Rebanhos cadastrados</p>
           <div className="flex flex-col gap-1.5 max-h-44 overflow-y-auto">
             {farmHerds.map((h) => {
-              const placed = allocations.some((a) => a.herdId === h.id && a.active)
+              const placed = allocations.some((a) => a.herdId === h.id && isOpenInterval(a))
               return (
                 <ElementRow
                   key={h.id}

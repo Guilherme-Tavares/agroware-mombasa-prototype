@@ -3,63 +3,68 @@ import { Droplets } from 'lucide-react'
 
 import { useFarmStore } from '@/store/useFarmStore'
 import { formatDate } from '@/utils/format'
-import HistoryScreen from '@/components/consult/HistoryScreen.tsx'
+import HistoryScreen, { HistoryRow } from '@/components/consult/HistoryScreen.tsx'
+import RefillRecordModal from '@/components/records/RefillRecord.tsx'
 import EmptyState from '@/components/ui/EmptyState.tsx'
 
-interface Row {
-  key: string
-  troughId: string
-  date: string
-  /** Total no cocho após o abastecimento. */
-  amount: number
-  /** kg colocados, quando conhecidos. */
-  addedKg?: number
-  feedId: string
-}
-
 export default function RefillHistory() {
+  const farm        = useFarmStore((s) => s.farm)
   const feedTroughs = useFarmStore((s) => s.feedTroughs)
+  const divisions   = useFarmStore((s) => s.divisions)
   const refills     = useFarmStore((s) => s.feedTroughRefills)
   const feeds       = useFarmStore((s) => s.feeds)
   const [search, setSearch] = useState('')
+  const [showRemoved, setShowRemoved] = useState(false)
+  const [openId, setOpenId] = useState<string | null>(null)
 
   const troughLabel = (id: string) => feedTroughs.find((t) => t.id === id)?.identifier ?? 'Cocho'
   const feedName = (id: string) => feeds.find((f) => f.id === id)?.name ?? ''
 
-  const rows = useMemo<Row[]>(() => {
-    const all: Row[] = refills
-      .filter((r) => r.active !== false)
-      .map((r) => ({ key: r.id, troughId: r.troughId, date: r.date, amount: r.initialKg, addedKg: r.addedKg, feedId: r.feedId }))
+  // Cochos da propriedade ativa, pela divisão. Cocho sem divisão (retirado do
+  // mapa) não tem propriedade conhecida e continua aparecendo.
+  const inProperty = useMemo(() => {
+    const divIds = new Set(divisions.filter((d) => d.farmId === farm?.id).map((d) => d.id))
+    const known = new Set(divisions.map((d) => d.id))
+    return new Set(feedTroughs.filter((t) => divIds.has(t.divisionId) || !known.has(t.divisionId)).map((t) => t.id))
+  }, [divisions, feedTroughs, farm])
+
+  const rows = useMemo(() => {
     const q = search.trim().toLowerCase()
-    return all
-      .filter((r) => !q || troughLabel(r.troughId).toLowerCase().includes(q))
-      .sort((a, b) => b.date.localeCompare(a.date))
+    return refills
+      .filter((r) => inProperty.has(r.troughId) && (showRemoved || r.active !== false))
+      .filter((r) => !q || troughLabel(r.troughId).toLowerCase().includes(q) || feedName(r.feedId).toLowerCase().includes(q))
+      .sort((a, b) => b.date.localeCompare(a.date) || (b.createdAt ?? '').localeCompare(a.createdAt ?? ''))
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [refills, feedTroughs, search])
+  }, [refills, inProperty, search, showRemoved])
 
   return (
-    <HistoryScreen title="Abastecimentos de cocho" count={rows.length} search={search} onSearch={setSearch} searchPlaceholder="Buscar por cocho...">
+    <HistoryScreen
+      title="Abastecimentos de cocho" count={rows.length} search={search} onSearch={setSearch} searchPlaceholder="Buscar por cocho ou alimento..."
+      showRemoved={showRemoved} onToggleRemoved={() => setShowRemoved((v) => !v)}
+    >
       {rows.length === 0 ? (
         <EmptyState icon={<Droplets size={28} />} title="Nenhum abastecimento" description="Os abastecimentos registrados aparecem aqui." />
       ) : (
         <div className="flex flex-col gap-2">
           {rows.map((r) => (
-            <div key={r.key} className="flex items-center gap-3 p-3 rounded-xl border border-gray-100 bg-white">
-              <span className="w-9 h-9 rounded-lg bg-gray-100 flex items-center justify-center shrink-0">
-                <Droplets size={16} className="text-gray-400" />
-              </span>
-              <div className="flex-1 min-w-0">
-                <p className="text-body font-medium text-gray-900 truncate">{troughLabel(r.troughId)}</p>
-                <p className="text-caption text-gray-400 truncate">{feedName(r.feedId)} · {formatDate(r.date)}</p>
-              </div>
-              <span className="font-data text-caption text-gray-900 tabular-nums shrink-0 text-right">
-                {r.amount} kg
-                {r.addedKg != null && <span className="block text-[11px] text-gray-400">+{r.addedKg} kg</span>}
-              </span>
-            </div>
+            <HistoryRow
+              key={r.id}
+              icon={<Droplets size={16} />}
+              primary={`Cocho ${troughLabel(r.troughId)}`}
+              secondary={`${feedName(r.feedId)} · ${formatDate(r.date)}`}
+              removed={r.active === false}
+              onClick={() => setOpenId(r.id)}
+              trailing={
+                <span className="font-data text-caption text-gray-900 tabular-nums text-right">
+                  {r.initialKg} kg
+                  {r.addedKg != null && <span className="block text-[11px] text-gray-400">+{r.addedKg} kg</span>}
+                </span>
+              }
+            />
           ))}
         </div>
       )}
+      <RefillRecordModal id={openId} onClose={() => setOpenId(null)} />
     </HistoryScreen>
   )
 }

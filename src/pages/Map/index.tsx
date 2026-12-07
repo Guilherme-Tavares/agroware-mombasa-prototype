@@ -40,6 +40,7 @@ function geoToPoint(g: GeoPoint): Point { return { x: g.lng, y: g.lat } }
 // lazy imports
 import { lazy, Suspense } from 'react'
 import { todayISO } from '@/utils/dates'
+import { isOpenInterval } from '@/domain/intervals'
 const MapAddPanel = lazy(() => import('@/components/map/MapAddPanel.tsx'))
 
 // ─── KPI pill ─────────────────────────────────────────────────────────────────
@@ -392,7 +393,7 @@ export default function MapPage() {
     if (elementType === 'herd') {
       const herd = herds.find((h) => h.id === elementId)
       if (!herd) return
-      const activeAlloc = allocations.find((a) => a.herdId === elementId && a.active)
+      const activeAlloc = allocations.find((a) => a.herdId === elementId && isOpenInterval(a))
       if (mapMode.type === 'place-element') {
         // New herd: create allocation
         allocateHerd({
@@ -439,7 +440,7 @@ export default function MapPage() {
     divisionId: string,
   ) {
     if (elementType === 'herd') {
-      const activeAlloc = allocations.find((a) => a.herdId === elementId && a.active)
+      const activeAlloc = allocations.find((a) => a.herdId === elementId && isOpenInterval(a))
       if (mapMode.type === 'place-element' || !activeAlloc) {
         allocateHerd({
           id:        crypto.randomUUID(),

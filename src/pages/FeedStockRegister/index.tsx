@@ -4,7 +4,7 @@ import { useNavigate } from 'react-router-dom'
 import { useFarmStore } from '@/store/useFarmStore'
 import { useAccess } from '@/hooks/useAccess'
 import { useToast } from '@/hooks/useToast'
-import FormScreen, { FormSection } from '@/components/form/FormScreen.tsx'
+import FormScreen, { FormSection, MoreDetailsSection } from '@/components/form/FormScreen.tsx'
 import Input from '@/components/ui/Input.tsx'
 import Select from '@/components/ui/Select.tsx'
 import type { SelectOption } from '@/components/ui/Select.tsx'
@@ -53,6 +53,9 @@ export default function FeedStockRegister() {
     return e
   }
 
+  // Atributo da v2.6: validade da entrada.
+  const [expiryDate, setExpiryDate] = useState('')
+
   const errors = validate(fields)
   const errorCount = Object.keys(errors).length
   const set = (k: FieldKey, v: string) => setFields((f) => ({ ...f, [k]: v }))
@@ -77,6 +80,7 @@ export default function FeedStockRegister() {
         unit: fields.unit as FeedStockUnit,
         entryDate: fields.entryDate,
         minimumStock: fields.minimumStock ? Number(fields.minimumStock) : 0,
+        expiryDate: expiryDate || undefined,
         active: true,
         createdAt: now,
         updatedAt: now,
@@ -168,6 +172,16 @@ export default function FeedStockRegister() {
           />
         </div>
       </FormSection>
+
+      <MoreDetailsSection hint="Validade da entrada">
+        <Input
+          label="Validade"
+          type="date"
+          value={expiryDate}
+          onChange={(e) => setExpiryDate(e.target.value)}
+          helperText="Se o alimento já tem estoque, a validade informada substitui a anterior."
+        />
+      </MoreDetailsSection>
     </FormScreen>
   )
 }

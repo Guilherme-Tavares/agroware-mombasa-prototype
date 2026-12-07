@@ -19,6 +19,7 @@ import {
 import { formatArea, formatWeight, formatStockingRate } from '@/utils/format'
 import { cn } from '@/utils/cn'
 import { todayISO } from '@/utils/dates'
+import { isOpenInterval } from '@/domain/intervals'
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -83,11 +84,11 @@ export default function HerdAllocation() {
   // ── Derived helpers ──────────────────────────────────────────────────────
 
   function activeAllocForHerd(herdId: string) {
-    return allocations.find((a) => a.herdId === herdId && a.active)
+    return allocations.find((a) => a.herdId === herdId && isOpenInterval(a))
   }
 
   function activeAllocForDiv(divisionId: string) {
-    return allocations.find((a) => a.divisionId === divisionId && a.active)
+    return allocations.find((a) => a.divisionId === divisionId && isOpenInterval(a))
   }
 
   function herdStats(herdId: string) {

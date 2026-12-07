@@ -4,7 +4,7 @@ import { useNavigate, useParams } from 'react-router-dom'
 import { useFarmStore } from '@/store/useFarmStore'
 import { useAccess } from '@/hooks/useAccess'
 import { useToast } from '@/hooks/useToast'
-import FormScreen, { FormSection } from '@/components/form/FormScreen.tsx'
+import FormScreen, { FormSection, MoreDetailsSection } from '@/components/form/FormScreen.tsx'
 import Input from '@/components/ui/Input.tsx'
 import Select from '@/components/ui/Select.tsx'
 import Textarea from '@/components/ui/Textarea.tsx'
@@ -59,8 +59,18 @@ export default function HerdRegister() {
     notes: existing?.notes ?? '',
   })
 
+  // Atributos da v2.6 (metas e encerramento do lote).
+  const [extra, setExtra] = useState({
+    targetExitWeight: existing?.targetExitWeightKg != null ? String(existing.targetExitWeightKg) : '',
+    targetGmd: existing?.targetGmdKg != null ? String(existing.targetGmdKg) : '',
+    closedAt: existing?.closedAt ?? '',
+  })
+  const setX = (k: keyof typeof extra, v: string) => setExtra((x) => ({ ...x, [k]: v }))
+  const closedError = extra.closedAt && fields.formedAt && extra.closedAt < fields.formedAt
+    ? 'O encerramento não pode ser antes da formação' : undefined
+
   const errors = validate(fields)
-  const errorCount = Object.keys(errors).length
+  const errorCount = Object.keys(errors).length + (closedError ? 1 : 0)
 
   function set(field: FieldKey, value: string) {
     setFields((f) => ({ ...f, [field]: value }))
@@ -83,6 +93,9 @@ export default function HerdRegister() {
         purpose: fields.purpose as HerdPurpose,
         formedAt: fields.formedAt,
         notes: fields.notes.trim() || undefined,
+        targetExitWeightKg: Number(extra.targetExitWeight) > 0 ? Number(extra.targetExitWeight) : undefined,
+        targetGmdKg: Number(extra.targetGmd) > 0 ? Number(extra.targetGmd) : undefined,
+        closedAt: extra.closedAt || undefined,
       }
       if (isEdit && id) {
         updateHerd(id, { ...common, updatedAt: now })
@@ -158,6 +171,22 @@ export default function HerdRegister() {
           helperText="Opcional — informações relevantes sobre o lote"
         />
       </FormSection>
+
+      <MoreDetailsSection defaultOpen={!!(existing?.targetExitWeightKg || existing?.targetGmdKg || existing?.closedAt)} hint="Metas de peso de saída e de GMD, encerramento do lote">
+        <div className="grid grid-cols-2 gap-4">
+          <Input label="Meta de peso de saída (kg)" type="number" min="0" step="1" value={extra.targetExitWeight} onChange={(e) => setX('targetExitWeight', e.target.value)} />
+          <Input label="Meta de GMD (kg/dia)" type="number" min="0" step="0.01" value={extra.targetGmd} onChange={(e) => setX('targetGmd', e.target.value)} />
+        </div>
+        <Input
+          label="Encerramento do lote"
+          type="date"
+          max={today}
+          value={extra.closedAt}
+          onChange={(e) => setX('closedAt', e.target.value)}
+          error={submitAttempted ? closedError : undefined}
+          helperText="Data em que o lote deixou de existir (vendido, desfeito)"
+        />
+      </MoreDetailsSection>
     </FormScreen>
   )
 }

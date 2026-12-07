@@ -8,6 +8,7 @@ import {
 } from '@/domain/geometry'
 import { troughLevel, troughStatus } from '@/domain/feedTrough'
 import type { Point } from '@/types/domain'
+import { isOpenInterval } from '@/domain/intervals'
 
 const VIEWBOX_W = 1000
 const VIEWBOX_H = 700
@@ -166,7 +167,7 @@ export default function StylizedFarmMap({
 
   const activeAllocByDivision = useMemo(() => {
     const map = new Map<string, string>()
-    allocations.filter((a) => a.active).forEach((a) => map.set(a.divisionId, a.herdId))
+    allocations.filter(isOpenInterval).forEach((a) => map.set(a.divisionId, a.herdId))
     return map
   }, [allocations])
 

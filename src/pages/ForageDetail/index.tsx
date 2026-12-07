@@ -2,7 +2,6 @@ import { useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { motion } from 'framer-motion'
 import { ChevronLeft, Sprout, Pencil, Trash2, RotateCcw } from 'lucide-react'
-import type { ReactNode } from 'react'
 
 import { useFarmStore } from '@/store/useFarmStore'
 import { useAccess } from '@/hooks/useAccess'
@@ -12,15 +11,7 @@ import Button from '@/components/ui/Button.tsx'
 import Badge from '@/components/ui/Badge.tsx'
 import Modal from '@/components/ui/Modal.tsx'
 import EmptyState from '@/components/ui/EmptyState.tsx'
-
-function DataRow({ label, value }: { label: string; value: ReactNode }) {
-  return (
-    <div className="flex items-center justify-between py-2 border-b border-gray-100 last:border-0">
-      <span className="text-caption text-gray-400">{label}</span>
-      <span className="text-caption font-medium text-gray-900 text-right">{value}</span>
-    </div>
-  )
-}
+import { AuditFooter, DetailRow as DataRow } from '@/components/detail/DetailView.tsx'
 
 export default function ForageDetail() {
   const navigate = useNavigate()
@@ -87,8 +78,8 @@ export default function ForageDetail() {
       <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5">
         <DataRow label="Espécie" value={species?.name ?? planting.type} />
         {species?.scientificName && <DataRow label="Nome científico" value={<span className="italic">{species.scientificName}</span>} />}
-        <DataRow label="Divisão" value={division?.name ?? '—'} />
-        <DataRow label="Implantação" value={planting.plantingDate ? formatDate(planting.plantingDate) : '—'} />
+        <DataRow label="Divisão" value={division?.name } />
+        <DataRow label="Implantação" value={planting.plantingDate ? formatDate(planting.plantingDate) : undefined} />
         <DataRow label="Situação" value={inactive ? 'Substituída / inativa' : 'Ativa na divisão'} />
       </div>
 
@@ -122,6 +113,7 @@ export default function ForageDetail() {
           preservado no histórico de plantios da divisão e pode ser restaurado.
         </p>
       </Modal>
+      <AuditFooter createdAt={planting.createdAt} updatedAt={planting.updatedAt} className="mt-2 pb-4" />
     </motion.div>
   )
 }

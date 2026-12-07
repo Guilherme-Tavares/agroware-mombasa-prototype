@@ -8,9 +8,10 @@ import { isBovineActive } from '@/domain/bovine'
 import { useAccess } from '@/hooks/useAccess'
 import { useToast } from '@/hooks/useToast'
 import { formatWeight } from '@/utils/format'
-import FormScreen, { FormSection } from '@/components/form/FormScreen.tsx'
+import FormScreen, { FormSection, MoreDetailsSection } from '@/components/form/FormScreen.tsx'
 import Input from '@/components/ui/Input.tsx'
 import Select from '@/components/ui/Select.tsx'
+import Textarea from '@/components/ui/Textarea.tsx'
 import type { SelectOption } from '@/components/ui/Select.tsx'
 import type { Weighing, WeighingMethod } from '@/types/domain'
 import { todayISO } from '@/utils/dates'
@@ -61,6 +62,8 @@ export default function WeighingRegister() {
   })
 
   const isAbate = fields.method === 'nota_abate'
+  // Atributo da v2.6: observações da pesagem.
+  const [notes, setNotes] = useState('')
 
   function validate(f: Fields): Partial<Record<FieldKey, string>> {
     const e: Partial<Record<FieldKey, string>> = {}
@@ -102,6 +105,7 @@ export default function WeighingRegister() {
         method: fields.method as WeighingMethod,
         carcassWeightKg: isAbate ? Number(fields.carcassWeight) : undefined,
         yieldPercentage: isAbate ? Number(fields.yieldPct) : undefined,
+        notes: notes.trim() || undefined,
         active: true,
         createdAt: now,
         updatedAt: now,
@@ -226,6 +230,10 @@ export default function WeighingRegister() {
           </div>
         )}
       </FormSection>
+
+      <MoreDetailsSection hint="Observações">
+        <Textarea label="Observações" rows={3} value={notes} onChange={(e) => setNotes(e.target.value)} />
+      </MoreDetailsSection>
     </FormScreen>
   )
 }

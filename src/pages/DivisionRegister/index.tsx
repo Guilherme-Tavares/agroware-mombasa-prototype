@@ -5,9 +5,10 @@ import { AnimatePresence, motion } from 'framer-motion'
 import { useFarmStore } from '@/store/useFarmStore'
 import { useAccess } from '@/hooks/useAccess'
 import { useToast } from '@/hooks/useToast'
-import FormScreen, { FormSection } from '@/components/form/FormScreen.tsx'
+import FormScreen, { FormSection, MoreDetailsSection } from '@/components/form/FormScreen.tsx'
 import Input from '@/components/ui/Input.tsx'
 import Select from '@/components/ui/Select.tsx'
+import Textarea from '@/components/ui/Textarea.tsx'
 import type { SelectOption } from '@/components/ui/Select.tsx'
 import type { Division, DivisionType } from '@/types/domain'
 import { todayISO } from '@/utils/dates'
@@ -72,6 +73,13 @@ export default function DivisionRegister() {
     forageStartDate: existing?.forageStartDate ?? '',
   })
 
+  // Atributos da v2.6: capacidade de suporte informada e observações.
+  const [extra, setExtra] = useState({
+    supportCapacity: existing?.supportCapacityUaHa != null ? String(existing.supportCapacityUaHa) : '',
+    notes: existing?.notes ?? '',
+  })
+  const setX = (k: keyof typeof extra, v: string) => setExtra((x) => ({ ...x, [k]: v }))
+
   const errors = validate(fields)
   const errorCount = Object.keys(errors).length
 
@@ -98,6 +106,8 @@ export default function DivisionRegister() {
         status: fields.status as Division['status'],
         forageId: fields.forageId || undefined,
         forageStartDate: fields.forageStartDate || undefined,
+        supportCapacityUaHa: Number(extra.supportCapacity) > 0 ? Number(extra.supportCapacity) : undefined,
+        notes: extra.notes.trim() || undefined,
       }
       if (isEdit && id) {
         updateDivision(id, { ...common, updatedAt: now })
@@ -215,6 +225,19 @@ export default function DivisionRegister() {
           )}
         </AnimatePresence>
       </FormSection>
+
+      <MoreDetailsSection defaultOpen={!!(existing?.supportCapacityUaHa || existing?.notes)} hint="Capacidade de suporte e observações">
+        <Input
+          label="Capacidade de suporte (UA/ha)"
+          type="number"
+          min="0"
+          step="0.1"
+          value={extra.supportCapacity}
+          onChange={(e) => setX('supportCapacity', e.target.value)}
+          helperText="Se vazio, o detalhe usa a referência da forrageira"
+        />
+        <Textarea label="Observações" rows={3} value={extra.notes} onChange={(e) => setX('notes', e.target.value)} />
+      </MoreDetailsSection>
     </FormScreen>
   )
 }

@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import { Syringe } from 'lucide-react'
 
 import { useFarmStore } from '@/store/useFarmStore'
+import ApplicationRecordModal from '@/components/records/ApplicationRecord.tsx'
 import { formatDate } from '@/utils/format'
 import { downloadCsv } from '@/utils/csv'
 import ReportScreen, { ReportFilters, ReportKpi } from '@/components/report/ReportScreen.tsx'
@@ -13,6 +14,7 @@ function startOfYear(): string { return `${new Date().getFullYear()}-01-01` }
 
 export default function ApplicationReport() {
   const farm         = useFarmStore((s) => s.farm)
+  const [openId, setOpenId] = useState<string | null>(null)
   const applications = useFarmStore((s) => s.medicationApplications)
   const bovines      = useFarmStore((s) => s.bovines)
   const medications  = useFarmStore((s) => s.medications)
@@ -75,18 +77,19 @@ export default function ApplicationReport() {
         ) : (
           <div className="flex flex-col">
             {rows.map((a) => (
-              <div key={a.id} className="flex items-center gap-3 py-2 border-b border-gray-100 last:border-0">
+              <button type="button" key={a.id} onClick={() => setOpenId(a.id)} className="w-full text-left flex items-center gap-3 py-2 px-2 -mx-2 rounded-lg border-b border-gray-100 last:border-0 hover:bg-gray-50 transition-colors">
                 <span className="text-caption text-gray-400 w-20 shrink-0">{formatDate(a.appliedAt.slice(0, 10))}</span>
                 <div className="flex-1 min-w-0">
                   <p className="text-caption text-gray-900 truncate">{bovineName(a.bovineId)}</p>
                   <p className="text-[11px] text-gray-400 truncate">{medName(a.medicationId)}</p>
                 </div>
                 <span className="font-data text-caption text-gray-900 tabular-nums shrink-0">{a.dose} {a.doseUnit}</span>
-              </div>
+              </button>
             ))}
           </div>
         )}
       </div>
+      <ApplicationRecordModal id={openId} onClose={() => setOpenId(null)} />
     </ReportScreen>
   )
 }

@@ -1,28 +1,20 @@
 import { useState } from 'react'
-import { useNavigate, useParams } from 'react-router-dom'
-import { motion } from 'framer-motion'
-import { ChevronLeft, Droplets, Pencil, Trash2, RotateCcw, Gauge } from 'lucide-react'
-import type { ReactNode } from 'react'
+import { Link, useNavigate, useParams } from 'react-router-dom'
+import { Droplets, Pencil, Trash2, RotateCcw, Gauge } from 'lucide-react'
 
 import { useFarmStore } from '@/store/useFarmStore'
 import { useAccess } from '@/hooks/useAccess'
 import { useToast } from '@/hooks/useToast'
-import { formatDate } from '@/utils/format'
+import { formatDate, formatWeight } from '@/utils/format'
 import { TROUGH_MATERIAL_LABEL } from '@/utils/labels'
 import { troughStatus } from '@/domain/feedTrough'
+import {
+  AuditFooter, DetailNotFound, DetailPage, DetailRow, DetailSection, MoreDetails, RelatedList,
+} from '@/components/detail/DetailView.tsx'
+import RefillRecordModal from '@/components/records/RefillRecord.tsx'
 import Button from '@/components/ui/Button.tsx'
 import Badge from '@/components/ui/Badge.tsx'
 import Modal from '@/components/ui/Modal.tsx'
-import EmptyState from '@/components/ui/EmptyState.tsx'
-
-function DataRow({ label, value }: { label: string; value: ReactNode }) {
-  return (
-    <div className="flex items-center justify-between py-2 border-b border-gray-100 last:border-0">
-      <span className="text-caption text-gray-400">{label}</span>
-      <span className="text-caption font-medium text-gray-900 text-right">{value}</span>
-    </div>
-  )
-}
 
 const HP_VARIANT: Record<'ok' | 'warning' | 'alert', 'ok' | 'warning' | 'alert'> = {
   ok: 'ok', warning: 'warning', alert: 'alert',
@@ -41,27 +33,19 @@ export default function TroughDetail() {
   const updateFeedTrough = useFarmStore((s) => s.updateFeedTrough)
 
   const [confirmRemove, setConfirmRemove] = useState(false)
+  const [openRefill, setOpenRefill] = useState<string | null>(null)
 
   if (!trough) {
-    return (
-      <div className="max-w-xl mx-auto">
-        <EmptyState
-          icon={<Droplets size={28} />}
-          title="Cocho não encontrado"
-          description="O registro pode ter sido removido em definitivo."
-          action={{ label: 'Voltar à lista', onClick: () => navigate('/troughs') }}
-        />
-      </div>
-    )
+    return <DetailNotFound icon={<Droplets size={28} />} title="Cocho não encontrado" backTo="/troughs" />
   }
 
   const inactive = trough.active === false
   const refills = allRefills
     .filter((r) => r.troughId === trough.id && r.active !== false)
-    .sort((a, b) => b.date.localeCompare(a.date))
+    .sort((a, b) => b.date.localeCompare(a.date) || (b.createdAt ?? '').localeCompare(a.createdAt ?? ''))
   const division = divisions.find((d) => d.id === trough.divisionId)
-  const feedName = trough.currentFeedId ? feeds.find((f) => f.id === trough.currentFeedId)?.name : undefined
-  const { percentage: pct, level: status, remainingKg, autonomyDays: days } = troughStatus(trough, new Date())
+  const feedName = (fid?: string) => (fid ? feeds.find((f) => f.id === fid)?.name : undefined)
+  const { percentage: pct, level: status, remainingKg, autonomyDays: days, exhaustionDate } = troughStatus(trough, new Date())
 
   function handleRemove() {
     updateFeedTrough(trough!.id, { active: false, updatedAt: new Date().toISOString() })
@@ -74,84 +58,61 @@ export default function TroughDetail() {
   }
 
   return (
-    <motion.div
-      initial={{ opacity: 0, y: 16 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.25, ease: 'easeOut' }}
-      className="max-w-xl mx-auto"
+    <DetailPage
+      title={trough.identifier}
+      subtitle={division?.name ?? 'Sem divisão'}
+      backTo="/troughs"
+      badge={inactive ? <Badge variant="neutral">Removido</Badge> : undefined}
+      actions={can.writeHusbandry && (inactive ? (
+        <Button variant="secondary" icon={<RotateCcw size={15} />} onClick={handleRestore} fullWidth>Restaurar</Button>
+      ) : (
+        <>
+          <Button variant="secondary" icon={<Pencil size={15} />} onClick={() => navigate(`/troughs/${trough.id}/edit`)}>Editar</Button>
+          <Button variant="ghost" icon={<Trash2 size={15} />} onClick={() => setConfirmRemove(true)} className="text-alert">Remover</Button>
+        </>
+      ))}
+      footer={<AuditFooter createdAt={trough.createdAt} updatedAt={trough.updatedAt} />}
     >
-      <div className="flex items-center gap-3 mb-6">
-        <button
-          onClick={() => navigate('/troughs')}
-          className="flex items-center justify-center w-9 h-9 rounded-full hover:bg-gray-100 active:bg-gray-200 transition-colors text-gray-600 shrink-0"
-          aria-label="Voltar"
-        >
-          <ChevronLeft size={22} />
-        </button>
-        <div className="flex-1 min-w-0">
-          <h1 className="text-title font-bold text-gray-900 truncate">{trough.identifier}</h1>
-          <p className="text-caption text-gray-400">{division?.name ?? 'Sem divisão'}</p>
-        </div>
-        {inactive && <Badge variant="neutral">Inativo</Badge>}
-      </div>
+      <DetailSection>
+        <DetailRow label="Nível estimado hoje" value={<Badge variant={HP_VARIANT[status]} size="sm">{Math.round(pct)}%</Badge>} />
+        <DetailRow label="Conteúdo" value={`${Math.round(remainingKg)} / ${trough.capacity} kg`} mono />
+        <DetailRow label="Alimento atual" value={feedName(trough.currentFeedId)} />
+        <DetailRow label="Consumo" value={`${trough.consumptionRate} kg/dia`} mono />
+        <DetailRow label="Autonomia" value={days != null ? `~${days} dias${exhaustionDate ? ` (até ${formatDate(exhaustionDate)})` : ''}` : 'Sem taxa de consumo'} />
+        <DetailRow label="Último abastecimento" value={trough.lastRefillDate ? formatDate(trough.lastRefillDate) : undefined} />
+        <DetailRow label="Divisão" value={division && <Link to={`/divisions/${division.id}`} className="text-primary hover:underline">{division.name}</Link>} />
+      </DetailSection>
 
-      <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5">
-        <DataRow label="Nível" value={<Badge variant={HP_VARIANT[status]} size="sm">{Math.round(pct)}%</Badge>} />
-        <DataRow label="Conteúdo" value={<span className="font-data tabular-nums">{Math.round(remainingKg)} / {trough.capacity} kg</span>} />
-        <DataRow label="Alimento atual" value={feedName ?? '—'} />
-        <DataRow label="Consumo" value={`${trough.consumptionRate} kg/dia`} />
-        {days != null && <DataRow label="Dias restantes" value={`~${days} dias`} />}
-        <DataRow label="Material" value={TROUGH_MATERIAL_LABEL[trough.material] ?? trough.material} />
-        <DataRow label="Último abastecimento" value={trough.lastRefillDate ? formatDate(trough.lastRefillDate) : '—'} />
-      </div>
+      <MoreDetails rows={[
+        ['Material', TROUGH_MATERIAL_LABEL[trough.material] ?? trough.material],
+        ['Coberto', trough.covered == null ? undefined : trough.covered ? 'Sim' : 'Não'],
+        ['Observações', trough.notes],
+      ]} />
 
-      {/* Operacional: autonomia do cocho e abastecimento */}
+      {/* Operacional: autonomia do cocho e abastecimento (RF77) */}
       <button
         onClick={() => navigate(`/feed-troughs/${trough.id}`)}
-        className="mt-4 w-full flex items-center gap-3 p-4 rounded-2xl border border-primary/20 bg-primary-bg text-left hover:bg-primary/10 transition-colors"
+        className="w-full flex items-center gap-3 p-4 rounded-2xl border border-primary/20 bg-primary-bg text-left hover:bg-primary/10 transition-colors"
       >
         <Gauge size={18} className="text-primary shrink-0" />
         <span className="flex-1 text-body text-gray-900">Autonomia e abastecimento</span>
         <span className="text-caption text-primary font-medium">Abrir</span>
       </button>
 
-      {/* Histórico de abastecimentos */}
-      <div className="mt-4 bg-white rounded-2xl border border-gray-100 shadow-sm p-5">
-        <p className="text-[11px] font-semibold uppercase tracking-widest text-gray-400 mb-3">Histórico de abastecimentos</p>
-        {refills.length === 0 ? (
-          <p className="text-caption text-gray-400">Nenhum abastecimento registrado.</p>
-        ) : (
-          <div className="flex flex-col">
-            {refills.map((r) => (
-              <div key={r.id} className="flex items-center gap-3 py-2 border-b border-gray-100 last:border-0">
-                <Droplets size={14} className="text-gray-300 shrink-0" />
-                <span className="text-caption text-gray-500 w-24 shrink-0">{formatDate(r.date)}</span>
-                <span className="font-data text-caption text-gray-900 tabular-nums flex-1">{r.initialKg} kg</span>
-                <span className="text-caption text-gray-400 truncate">{feeds.find((f) => f.id === r.feedId)?.name ?? ''}</span>
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
+      <DetailSection title={`Histórico de abastecimentos (${refills.length})`}>
+        <RelatedList
+          empty="Nenhum abastecimento registrado."
+          items={refills.map((r) => ({
+            id: r.id,
+            icon: <Droplets size={14} />,
+            primary: `${formatWeight(r.initialKg)} · ${feedName(r.feedId) ?? 'Alimento'}`,
+            secondary: `${formatDate(r.date)}${r.addedKg != null ? ` · colocou ${formatWeight(r.addedKg)}` : ''}`,
+            onClick: () => setOpenRefill(r.id),
+          }))}
+        />
+      </DetailSection>
 
-      {can.writeHusbandry && (
-        <div className="mt-6 flex gap-3 pb-4">
-          {inactive ? (
-            <Button variant="secondary" icon={<RotateCcw size={15} />} onClick={handleRestore} fullWidth>
-              Restaurar
-            </Button>
-          ) : (
-            <>
-              <Button variant="secondary" icon={<Pencil size={15} />} onClick={() => navigate(`/troughs/${trough.id}/edit`)}>
-                Editar
-              </Button>
-              <Button variant="ghost" icon={<Trash2 size={15} />} onClick={() => setConfirmRemove(true)} className="text-alert">
-                Remover
-              </Button>
-            </>
-          )}
-        </div>
-      )}
+      <RefillRecordModal id={openRefill} onClose={() => setOpenRefill(null)} />
 
       <Modal
         isOpen={confirmRemove}
@@ -170,6 +131,6 @@ export default function TroughDetail() {
           abastecimentos é preservado e ele pode ser restaurado depois.
         </p>
       </Modal>
-    </motion.div>
+    </DetailPage>
   )
 }

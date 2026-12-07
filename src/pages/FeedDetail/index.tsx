@@ -1,26 +1,21 @@
 import { useMemo, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
-import { motion } from 'framer-motion'
-import { ChevronLeft, Wheat, Pencil, Trash2, RotateCcw, Droplets } from 'lucide-react'
-import type { ReactNode } from 'react'
+import { Wheat, Pencil, Trash2, RotateCcw, Droplets } from 'lucide-react'
 
 import { useFarmStore } from '@/store/useFarmStore'
 import { useAccess } from '@/hooks/useAccess'
 import { useToast } from '@/hooks/useToast'
+import { formatDate, formatWeight } from '@/utils/format'
+import { todayISO } from '@/utils/dates'
 import { FEED_TYPE_LABEL } from '@/utils/labels'
+import {
+  AuditFooter, DetailNotFound, DetailPage, DetailRow, DetailSection, MoreDetails, RelatedList,
+} from '@/components/detail/DetailView.tsx'
+import RefillRecordModal from '@/components/records/RefillRecord.tsx'
+import StockRecordModal from '@/components/records/StockRecord.tsx'
 import Button from '@/components/ui/Button.tsx'
 import Badge from '@/components/ui/Badge.tsx'
 import Modal from '@/components/ui/Modal.tsx'
-import EmptyState from '@/components/ui/EmptyState.tsx'
-
-function DataRow({ label, value }: { label: string; value: ReactNode }) {
-  return (
-    <div className="flex items-center justify-between py-2 border-b border-gray-100 last:border-0">
-      <span className="text-caption text-gray-400">{label}</span>
-      <span className="text-caption font-medium text-gray-900 text-right">{value}</span>
-    </div>
-  )
-}
 
 export default function FeedDetail() {
   const navigate = useNavigate()
@@ -31,27 +26,27 @@ export default function FeedDetail() {
   const feed        = useFarmStore((s) => s.feeds.find((f) => f.id === id))
   const feedStocks  = useFarmStore((s) => s.feedStocks)
   const feedTroughs = useFarmStore((s) => s.feedTroughs)
+  const refills     = useFarmStore((s) => s.feedTroughRefills)
   const updateFeed  = useFarmStore((s) => s.updateFeed)
 
   const [confirmRemove, setConfirmRemove] = useState(false)
+  const [openRefill, setOpenRefill] = useState<string | null>(null)
+  const [openStock, setOpenStock] = useState<string | null>(null)
 
-  const stock = useMemo(() => feedStocks.find((s) => s.feedId === id), [feedStocks, id])
-  const usingTroughs = useMemo(() => feedTroughs.filter((t) => t.currentFeedId === id), [feedTroughs, id])
+  const stock = useMemo(() => feedStocks.find((s) => s.feedId === id && s.active !== false), [feedStocks, id])
+  const usingTroughs = useMemo(() => feedTroughs.filter((t) => t.currentFeedId === id && t.active !== false), [feedTroughs, id])
+  const feedRefills = useMemo(
+    () => refills.filter((r) => r.feedId === id && r.active !== false).sort((a, b) => b.date.localeCompare(a.date)),
+    [refills, id],
+  )
 
   if (!feed) {
-    return (
-      <div className="max-w-xl mx-auto">
-        <EmptyState
-          icon={<Wheat size={28} />}
-          title="Alimento não encontrado"
-          description="O registro pode ter sido removido em definitivo."
-          action={{ label: 'Voltar à lista', onClick: () => navigate('/feeds') }}
-        />
-      </div>
-    )
+    return <DetailNotFound icon={<Wheat size={28} />} title="Alimento não encontrado" backTo="/feeds" />
   }
 
   const inactive = feed.active === false
+  const today = todayISO()
+  const troughLabel = (tid: string) => feedTroughs.find((t) => t.id === tid)?.identifier ?? 'Cocho'
 
   function handleRemove() {
     updateFeed(feed!.id, { active: false, updatedAt: new Date().toISOString() })
@@ -64,66 +59,82 @@ export default function FeedDetail() {
   }
 
   return (
-    <motion.div
-      initial={{ opacity: 0, y: 16 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.25, ease: 'easeOut' }}
-      className="max-w-xl mx-auto"
+    <DetailPage
+      title={feed.name}
+      subtitle={feed.type ? (FEED_TYPE_LABEL[feed.type] ?? feed.type) : 'Alimento'}
+      backTo="/feeds"
+      badge={inactive ? <Badge variant="neutral">Removido</Badge> : undefined}
+      actions={can.writeHusbandry && (inactive ? (
+        <Button variant="secondary" icon={<RotateCcw size={15} />} onClick={handleRestore} fullWidth>Restaurar</Button>
+      ) : (
+        <>
+          <Button variant="secondary" icon={<Pencil size={15} />} onClick={() => navigate(`/feeds/${feed.id}/edit`)}>Editar</Button>
+          <Button variant="ghost" icon={<Trash2 size={15} />} onClick={() => setConfirmRemove(true)} className="text-alert">Remover</Button>
+        </>
+      ))}
+      footer={<AuditFooter createdAt={feed.createdAt} updatedAt={feed.updatedAt} />}
     >
-      <div className="flex items-center gap-3 mb-6">
-        <button
-          onClick={() => navigate('/feeds')}
-          className="flex items-center justify-center w-9 h-9 rounded-full hover:bg-gray-100 active:bg-gray-200 transition-colors text-gray-600 shrink-0"
-          aria-label="Voltar"
-        >
-          <ChevronLeft size={22} />
-        </button>
-        <div className="flex-1 min-w-0">
-          <h1 className="text-title font-bold text-gray-900 truncate">{feed.name}</h1>
-          <p className="text-caption text-gray-400">{feed.type ? (FEED_TYPE_LABEL[feed.type] ?? feed.type) : 'Alimento'}</p>
-        </div>
-        {inactive && <Badge variant="neutral">Inativo</Badge>}
-      </div>
+      <DetailSection>
+        <DetailRow label="Tipo" value={feed.type && <Badge variant="neutral" size="sm">{FEED_TYPE_LABEL[feed.type] ?? feed.type}</Badge>} />
+        <DetailRow label="Proteína" value={feed.proteinPercentage != null ? `${feed.proteinPercentage}% PB` : undefined} />
+        <DetailRow label="Cochos usando agora" value={String(usingTroughs.length)} mono />
+      </DetailSection>
 
-      <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5">
-        {feed.type && <DataRow label="Tipo" value={<Badge variant="neutral" size="sm">{FEED_TYPE_LABEL[feed.type] ?? feed.type}</Badge>} />}
-        <DataRow label="Proteína" value={feed.proteinPercentage != null ? `${feed.proteinPercentage}% PB` : '—'} />
-        <DataRow label="Estoque atual" value={stock ? <span className="font-data tabular-nums">{stock.quantity} {stock.unit}</span> : 'Sem estoque'} />
-        {stock && <DataRow label="Estoque mínimo" value={`${stock.minimumStock} ${stock.unit}`} />}
-        <DataRow label="Cochos usando" value={String(usingTroughs.length)} />
-      </div>
+      <MoreDetails rows={[
+        ['Fabricante', feed.manufacturer],
+        ['Observações', feed.notes],
+      ]} />
+
+      <DetailSection title="Estoque">
+        {stock ? (
+          <RelatedList
+            empty=""
+            items={[{
+              id: stock.id,
+              primary: <span className="font-data tabular-nums">{stock.quantity} {stock.unit}</span>,
+              secondary: `Mínimo ${stock.minimumStock} ${stock.unit}${stock.expiryDate ? ` · validade ${formatDate(stock.expiryDate)}` : ''}`,
+              trailing: <>
+                {stock.quantity <= stock.minimumStock && <Badge variant="alert" size="sm">Baixo</Badge>}
+                {stock.expiryDate && stock.expiryDate < today && <Badge variant="alert" size="sm">Vencido</Badge>}
+              </>,
+              onClick: () => setOpenStock(stock.id),
+            }]}
+          />
+        ) : (
+          <p className="text-caption text-gray-400">Sem estoque registrado.</p>
+        )}
+      </DetailSection>
 
       {usingTroughs.length > 0 && (
-        <div className="mt-4 bg-white rounded-2xl border border-gray-100 shadow-sm p-5">
-          <p className="text-[11px] font-semibold uppercase tracking-widest text-gray-400 mb-3">Cochos com este alimento</p>
-          <div className="flex flex-col">
-            {usingTroughs.map((t) => (
-              <button
-                key={t.id}
-                onClick={() => navigate(`/troughs/${t.id}`)}
-                className="flex items-center gap-3 py-2 border-b border-gray-100 last:border-0 text-left hover:bg-gray-50 -mx-1 px-1 rounded"
-              >
-                <Droplets size={14} className="text-gray-300 shrink-0" />
-                <span className="text-caption text-gray-900 flex-1">{t.identifier}</span>
-                <span className="font-data text-caption text-gray-500 tabular-nums">{t.currentAmount}/{t.capacity} kg</span>
-              </button>
-            ))}
-          </div>
-        </div>
+        <DetailSection title="Cochos com este alimento">
+          <RelatedList
+            empty=""
+            items={usingTroughs.map((t) => ({
+              id: t.id,
+              icon: <Droplets size={14} />,
+              primary: t.identifier,
+              onClick: () => navigate(`/feed-troughs/${t.id}`),
+            }))}
+          />
+        </DetailSection>
       )}
 
-      {can.writeHusbandry && (
-        <div className="mt-6 flex gap-3 pb-4">
-          {inactive ? (
-            <Button variant="secondary" icon={<RotateCcw size={15} />} onClick={handleRestore} fullWidth>Restaurar</Button>
-          ) : (
-            <>
-              <Button variant="secondary" icon={<Pencil size={15} />} onClick={() => navigate(`/feeds/${feed.id}/edit`)}>Editar</Button>
-              <Button variant="ghost" icon={<Trash2 size={15} />} onClick={() => setConfirmRemove(true)} className="text-alert">Remover</Button>
-            </>
-          )}
-        </div>
-      )}
+      <DetailSection title={`Abastecimentos recentes (${feedRefills.length})`}>
+        <RelatedList
+          empty="Nenhum abastecimento com este alimento."
+          items={feedRefills.slice(0, 30).map((r) => ({
+            id: r.id,
+            icon: <Droplets size={14} />,
+            primary: `Cocho ${troughLabel(r.troughId)}`,
+            secondary: formatDate(r.date),
+            trailing: r.addedKg != null ? <span className="font-data text-caption text-gray-500 tabular-nums">+{formatWeight(r.addedKg)}</span> : undefined,
+            onClick: () => setOpenRefill(r.id),
+          }))}
+        />
+      </DetailSection>
+
+      <RefillRecordModal id={openRefill} onClose={() => setOpenRefill(null)} />
+      <StockRecordModal kind="feed" id={openStock} onClose={() => setOpenStock(null)} />
 
       <Modal
         isOpen={confirmRemove}
@@ -142,6 +153,6 @@ export default function FeedDetail() {
           abastecimentos permanecem e ele pode ser restaurado depois.
         </p>
       </Modal>
-    </motion.div>
+    </DetailPage>
   )
 }

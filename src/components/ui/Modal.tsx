@@ -80,14 +80,14 @@ export default function Modal({
           {/* painel */}
           <motion.div
             className={cn(
-              'relative z-10 w-full bg-white rounded-modal shadow-modal overflow-hidden',
+              'relative z-10 w-full bg-white rounded-modal shadow-modal overflow-hidden flex flex-col max-h-[calc(100dvh-2rem)]',
               sizeClasses[size],
             )}
             {...scaleIn}
           >
             {/* header */}
             {(title || !hideCloseButton) && (
-              <div className="flex items-start justify-between gap-4 px-6 pt-5 pb-4 border-b border-gray-200">
+              <div className="flex items-start justify-between gap-4 px-6 pt-5 pb-4 border-b border-gray-200 shrink-0">
                 <div>
                   {title && (
                     <h2 id="modal-title" className="text-h2 text-gray-900">
@@ -111,11 +111,11 @@ export default function Modal({
             )}
 
             {/* body */}
-            {children && <div className="px-6 py-5">{children}</div>}
+            {children && <div className="px-6 py-5 overflow-y-auto min-h-0">{children}</div>}
 
             {/* footer */}
             {footer && (
-              <div className="flex items-center justify-end gap-3 px-6 py-4 bg-gray-50 border-t border-gray-200">
+              <div className="flex flex-wrap items-center justify-end gap-3 px-6 py-4 bg-gray-50 border-t border-gray-200 shrink-0">
                 {footer}
               </div>
             )}

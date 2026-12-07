@@ -48,37 +48,56 @@ import { computeSaleTotals, confirmSaleEffects, validateSaleConfirmation } from 
 import type { SaleEffects } from '@/domain/sale'
 import { nextDocumentCode } from '@/domain/documentCode'
 import { withdrawalEndDate } from '@/domain/withdrawal'
+import { adjustStock, applicationStockMoves } from '@/domain/stock'
+import { bovineWeightCache } from '@/domain/weighing'
+import { editRefillEffects, removeRefillEffects, type RefillChange, type RefillEffects } from '@/domain/refill'
+import {
+  applyIntervalPatches, editIntervalEffects, isOpenInterval, openInterval, removeIntervalEffects,
+} from '@/domain/intervals'
+import { editTransferDateEffects, reverseTransferEffects } from '@/domain/transfer'
+import { passageGMD } from '@/domain/gmd'
 import { formatDate } from '@/utils/format'
 import { persistStorage, reportRehydrateErrors } from '@/store/persistStorage'
-import { migrateToV3 } from '@/store/farmMigrations'
+import { migrateToV3, migrateToV5 } from '@/store/farmMigrations'
 import type { NotificationSeverity } from '@/types/domain'
 import { todayISO } from '@/utils/dates'
 import { differenceInCalendarDays, parseISO } from 'date-fns'
 
-// ── Helpers de débito de estoque (Slice 2) ──
-// Estoque é único por (propriedade, insumo). O débito subtrai do saldo, sem
-// negativar. Para medicamento, só debita quando a unidade do estoque coincide
-// com a unidade da dose (evita subtrair grandezas incompatíveis). Para alimento,
-// o abastecimento é em kg, então só debita estoques em kg.
+// ── Movimentos de estoque ──
+// Estoque é único por (propriedade, insumo) e só o registro ativo se move
+// (src/domain/stock.ts). Para medicamento, só move quando a unidade do estoque
+// coincide com a da dose (evita somar grandezas incompatíveis). Para alimento,
+// o abastecimento é em kg, então só move estoques em kg. Delta negativo debita.
 
-function debitMedicationStock(
-  stocks: MedicationStock[], medicationId: string, propertyId: string, amount: number, unit: string,
+function moveMedicationStock(
+  stocks: MedicationStock[], medicationId: string, propertyId: string, delta: number, unit: string,
 ): MedicationStock[] {
-  return stocks.map((s) =>
-    s.medicationId === medicationId && s.propertyId === propertyId && s.unit === unit
-      ? { ...s, quantity: Math.max(0, s.quantity - amount) }
-      : s,
-  )
+  return adjustStock(stocks, (s) => s.medicationId === medicationId && s.propertyId === propertyId && s.unit === unit, delta)
 }
 
-function debitFeedStock(
-  stocks: FeedStock[], feedId: string, propertyId: string, amountKg: number,
-): FeedStock[] {
-  return stocks.map((s) =>
-    s.feedId === feedId && s.propertyId === propertyId && s.unit === 'kg'
-      ? { ...s, quantity: Math.max(0, s.quantity - amountKg) }
-      : s,
-  )
+function moveFeedStock(stocks: FeedStock[], feedId: string, propertyId: string, deltaKg: number): FeedStock[] {
+  return adjustStock(stocks, (s) => s.feedId === feedId && s.propertyId === propertyId && s.unit === 'kg', deltaKg)
+}
+
+/** Propriedade de um cocho, pela divisão em que está. */
+function troughPropertyId(state: Pick<FarmState, 'feedTroughs' | 'divisions' | 'activePropertyId'>, troughId: string): string | null {
+  const trough = state.feedTroughs.find((t) => t.id === troughId)
+  const division = trough ? state.divisions.find((d) => d.id === trough.divisionId) : undefined
+  return division?.farmId ?? state.activePropertyId
+}
+
+/** Rebanho do bovino (cache) a partir do pertencimento aberto; só para bovino ativo. */
+function refreshHerdCache(bovines: Bovine[], memberships: Membership[], bovineId: string, now: string): Bovine[] {
+  return bovines.map((b) => {
+    if (b.id !== bovineId) return b
+    const open = b.status === 'ativo' ? openInterval(memberships.filter((m) => m.bovineId === bovineId)) : undefined
+    return open?.herdId === b.herdId ? b : { ...b, herdId: open?.herdId, updatedAt: now }
+  })
+}
+
+/** Marca o registro como removido (exclusão lógica). */
+function markRemoved<T extends { id: string }>(list: T[], id: string, now: string): T[] {
+  return list.map((x) => (x.id === id ? { ...x, active: false, updatedAt: now } : x))
 }
 
 // ── Derivação de notificações (RF67) ──
@@ -308,6 +327,26 @@ interface FarmState {
   // Operações — Slice 3: movimentação de animais
   setBovineMembership: (bovineId: string, herdId: string | null, opts: { startDate: string; entryWeightKg?: number }) => void
   transferBovine: (transfer: BovineTransfer) => void
+  // Correção e remoção dos registros de operação (Etapa 4). A remoção é
+  // lógica e desfaz os efeitos; as que podem ser recusadas devolvem os erros.
+  updateWeighing: (id: string, changes: WeighingChange) => void
+  removeWeighing: (id: string) => void
+  updateMedicationApplication: (id: string, changes: ApplicationChange) => void
+  removeMedicationApplication: (id: string) => void
+  updateFeedTroughRefill: (id: string, change: RefillChange) => string[]
+  removeFeedTroughRefill: (id: string) => void
+  updateAllocation: (id: string, changes: AllocationChange) => string[]
+  removeAllocation: (id: string) => void
+  updateMembership: (id: string, changes: MembershipChange) => string[]
+  removeMembership: (id: string) => void
+  updateSeasonPassage: (id: string, changes: PassageChange) => string[]
+  removeSeasonPassage: (id: string) => void
+  updateBovineTransfer: (id: string, changes: TransferChange) => string[]
+  removeBovineTransfer: (id: string) => string[]
+  updateMedicationStock: (id: string, changes: Partial<MedicationStock>) => void
+  removeMedicationStock: (id: string) => void
+  updateFeedStock: (id: string, changes: Partial<FeedStock>) => void
+  removeFeedStock: (id: string) => void
   // Financeiro (RF39–RF41)
   // Notificações (RF67)
   reconcileNotifications: () => void
@@ -349,6 +388,16 @@ export interface LotSaleInput {
 
 export type LotSaleResult = { ok: true; sale: Sale } | { ok: false; errors: string[] }
 
+// Campos corrigíveis de cada registro de operação. O vínculo principal (o
+// bovino da pesagem, o rebanho da lotação) não muda: para isso, remove-se o
+// registro e registra-se outro.
+export type WeighingChange = Partial<Pick<Weighing, 'date' | 'weightKg' | 'method' | 'carcassWeightKg' | 'yieldPercentage' | 'notes'>>
+export type ApplicationChange = Partial<Pick<MedicationApplication, 'medicationId' | 'appliedAt' | 'dose' | 'doseUnit' | 'route' | 'reason' | 'notes'>>
+export type AllocationChange = Pick<Allocation, 'startDate'> & Partial<Pick<Allocation, 'divisionId' | 'headCount'>> & { endDate?: string | null }
+export type MembershipChange = Pick<Membership, 'startDate'> & Partial<Pick<Membership, 'entryWeightKg'>> & { endDate?: string | null }
+export type PassageChange = Pick<SeasonPassage, 'initialWeight' | 'finalWeight' | 'days'> & Partial<Pick<SeasonPassage, 'headCount'>>
+export type TransferChange = Pick<BovineTransfer, 'date'> & Partial<Pick<BovineTransfer, 'reason'>>
+
 /** Aplica ao estado as mudanças descritas por `confirmSaleEffects`/`cancelSaleEffects`. */
 function applySaleEffects(state: FarmState, effects: SaleEffects, now: string): Partial<FarmState> {
   const byBovine = new Map(effects.bovines.map((e) => [e.id, e]))
@@ -365,6 +414,47 @@ function applySaleEffects(state: FarmState, effects: SaleEffects, now: string): 
     saleLots: effects.saleLot
       ? state.saleLots.map((l) => (l.id === effects.saleLot!.id ? { ...l, status: effects.saleLot!.status, updatedAt: now } : l))
       : state.saleLots,
+  }
+}
+
+/** Refaz o cache de peso do bovino pelas pesagens (src/domain/weighing.ts). */
+function refreshWeightCache(bovines: Bovine[], weighings: Weighing[], bovineId: string | undefined, now: string): Bovine[] {
+  if (!bovineId) return bovines
+  return bovines.map((b) => {
+    if (b.id !== bovineId) return b
+    const cache = bovineWeightCache(weighings, b)
+    return cache.currentWeight === b.currentWeight && cache.lastWeighDate === b.lastWeighDate
+      ? b
+      : { ...b, ...cache, updatedAt: now }
+  })
+}
+
+/** Aplica ao estoque de medicamento os movimentos de uma aplicação corrigida ou removida. */
+function applyApplicationMoves(
+  state: Pick<FarmState, 'medications' | 'medicationStocks'>, moves: ReturnType<typeof applicationStockMoves>,
+): MedicationStock[] {
+  return moves.reduce((stocks, m) => {
+    const propertyId = state.medications.find((x) => x.id === m.medicationId)?.propertyId
+    return propertyId ? moveMedicationStock(stocks, m.medicationId, propertyId, m.delta, m.unit) : stocks
+  }, state.medicationStocks)
+}
+
+/** Aplica os efeitos de corrigir ou remover um abastecimento (src/domain/refill.ts). */
+function applyRefillEffects(
+  state: FarmState, troughId: string, fx: RefillEffects, now: string,
+): Pick<FarmState, 'feedTroughRefills' | 'feedTroughs' | 'feedStocks'> {
+  const patches = new Map(fx.patches.map((p) => [p.id, p.changes]))
+  const propertyId = troughPropertyId(state, troughId)
+  return {
+    feedTroughRefills: state.feedTroughRefills.map((r) =>
+      patches.has(r.id) ? { ...r, ...patches.get(r.id), updatedAt: now } : r,
+    ),
+    feedTroughs: fx.trough
+      ? state.feedTroughs.map((t) => (t.id === troughId ? { ...t, ...fx.trough, updatedAt: now } : t))
+      : state.feedTroughs,
+    feedStocks: propertyId
+      ? fx.stockMoves.reduce((stocks, m) => moveFeedStock(stocks, m.feedId, propertyId, m.deltaKg), state.feedStocks)
+      : state.feedStocks,
   }
 }
 
@@ -599,8 +689,8 @@ export const useFarmStore = create<FarmState>()(
         set((state) => ({
           allocations: [
             ...state.allocations.map((a) =>
-              a.herdId === allocation.herdId && a.active !== false && !a.endDate
-                ? { ...a, active: false, endDate: allocation.startDate }
+              a.herdId === allocation.herdId && isOpenInterval(a)
+                ? { ...a, endDate: allocation.startDate, updatedAt: allocation.createdAt ?? a.updatedAt }
                 : a,
             ),
             allocation,
@@ -610,8 +700,8 @@ export const useFarmStore = create<FarmState>()(
       deallocateHerd: (herdId) =>
         set((state) => ({
           allocations: state.allocations.map((a) =>
-            a.herdId === herdId && a.active
-              ? { ...a, active: false, endDate: todayISO() }
+            a.herdId === herdId && isOpenInterval(a)
+              ? { ...a, endDate: todayISO(), updatedAt: new Date().toISOString() }
               : a,
           ),
         })),
@@ -669,7 +759,7 @@ export const useFarmStore = create<FarmState>()(
                 : t,
             ),
             feedStocks: state.activePropertyId && addedKg > 0
-              ? debitFeedStock(state.feedStocks, input.feedId, state.activePropertyId, addedKg)
+              ? moveFeedStock(state.feedStocks, input.feedId, troughPropertyId(state, trough.id) ?? state.activePropertyId, -addedKg)
               : state.feedStocks,
           }
         }),
@@ -682,7 +772,7 @@ export const useFarmStore = create<FarmState>()(
           return {
             medicationApplications: [...state.medicationApplications, application],
             medicationStocks: med?.propertyId
-              ? debitMedicationStock(state.medicationStocks, application.medicationId, med.propertyId, application.dose, application.doseUnit)
+              ? moveMedicationStock(state.medicationStocks, application.medicationId, med.propertyId, -application.dose, application.doseUnit)
               : state.medicationStocks,
           }
         }),
@@ -699,7 +789,7 @@ export const useFarmStore = create<FarmState>()(
             const application = withApplicationDefaults(input, med, state.currentUserId)
             medicationApplications = [...medicationApplications, application]
             if (med?.propertyId) {
-              medicationStocks = debitMedicationStock(medicationStocks, application.medicationId, med.propertyId, application.dose, application.doseUnit)
+              medicationStocks = moveMedicationStock(medicationStocks, application.medicationId, med.propertyId, -application.dose, application.doseUnit)
             }
           }
           return {
@@ -852,13 +942,18 @@ export const useFarmStore = create<FarmState>()(
       addMedicationStock: (entry) =>
         set((state) => {
           const existing = state.medicationStocks.find(
-            (s) => s.propertyId === entry.propertyId && s.medicationId === entry.medicationId,
+            (s) => s.propertyId === entry.propertyId && s.medicationId === entry.medicationId && s.active !== false,
           )
           if (existing) {
             return {
               medicationStocks: state.medicationStocks.map((s) =>
                 s.id === existing.id
-                  ? { ...s, quantity: s.quantity + entry.quantity, unit: entry.unit, minimumStock: entry.minimumStock, entryDate: entry.entryDate, updatedAt: entry.updatedAt }
+                  ? {
+                      ...s, quantity: s.quantity + entry.quantity, unit: entry.unit, minimumStock: entry.minimumStock, entryDate: entry.entryDate,
+                      // Lote e validade: o estoque é único, então vale o da entrada mais recente, se informado.
+                      batchNumber: entry.batchNumber ?? s.batchNumber, expiryDate: entry.expiryDate ?? s.expiryDate,
+                      updatedAt: entry.updatedAt,
+                    }
                   : s,
               ),
             }
@@ -870,13 +965,17 @@ export const useFarmStore = create<FarmState>()(
       addFeedStock: (entry) =>
         set((state) => {
           const existing = state.feedStocks.find(
-            (s) => s.propertyId === entry.propertyId && s.feedId === entry.feedId,
+            (s) => s.propertyId === entry.propertyId && s.feedId === entry.feedId && s.active !== false,
           )
           if (existing) {
             return {
               feedStocks: state.feedStocks.map((s) =>
                 s.id === existing.id
-                  ? { ...s, quantity: s.quantity + entry.quantity, unit: entry.unit, minimumStock: entry.minimumStock, entryDate: entry.entryDate, updatedAt: entry.updatedAt }
+                  ? {
+                      ...s, quantity: s.quantity + entry.quantity, unit: entry.unit, minimumStock: entry.minimumStock, entryDate: entry.entryDate,
+                      expiryDate: entry.expiryDate ?? s.expiryDate,
+                      updatedAt: entry.updatedAt,
+                    }
                   : s,
               ),
             }
@@ -955,6 +1054,206 @@ export const useFarmStore = create<FarmState>()(
             ),
           }
         }),
+
+      // ── Correção e remoção de registros de operação (Etapa 4) ──
+      // Regras em src/domain (weighing, stock, refill, intervals, transfer) e
+      // no relatório da Etapa 4. A remoção é lógica e desfaz os efeitos.
+
+      // Pesagem: o cache de peso do bovino é refeito pela pesagem mais recente.
+      updateWeighing: (id, changes) =>
+        set((state) => {
+          const now = new Date().toISOString()
+          const weighings = state.weighings.map((w) => (w.id === id ? { ...w, ...changes, updatedAt: now } : w))
+          const bovineId = state.weighings.find((w) => w.id === id)?.bovineId
+          return { weighings, bovines: refreshWeightCache(state.bovines, weighings, bovineId, now) }
+        }),
+
+      removeWeighing: (id) =>
+        set((state) => {
+          const now = new Date().toISOString()
+          const weighings = markRemoved(state.weighings, id, now)
+          const bovineId = state.weighings.find((w) => w.id === id)?.bovineId
+          return { weighings, bovines: refreshWeightCache(state.bovines, weighings, bovineId, now) }
+        }),
+
+      // Aplicação: o estoque recebe a dose antiga de volta e perde a nova; o fim
+      // da carência é recalculado pela data e pelo medicamento.
+      updateMedicationApplication: (id, changes) =>
+        set((state) => {
+          const before = state.medicationApplications.find((a) => a.id === id)
+          if (!before) return state
+          const now = new Date().toISOString()
+          const merged = { ...before, ...changes, updatedAt: now }
+          const med = state.medications.find((m) => m.id === merged.medicationId)
+          const after = { ...merged, withdrawalEndDate: withdrawalEndDate(merged.appliedAt, med?.withdrawalDays) }
+          return {
+            medicationApplications: state.medicationApplications.map((a) => (a.id === id ? after : a)),
+            medicationStocks: applyApplicationMoves(state, applicationStockMoves(before, after)),
+          }
+        }),
+
+      // Remover a aplicação devolve a dose ao estoque e, se ela veio da execução
+      // de um evento sanitário, o evento volta a pendente.
+      removeMedicationApplication: (id) =>
+        set((state) => {
+          const before = state.medicationApplications.find((a) => a.id === id)
+          if (!before || before.active === false) return state
+          const now = new Date().toISOString()
+          return {
+            medicationApplications: markRemoved(state.medicationApplications, id, now),
+            medicationStocks: applyApplicationMoves(state, applicationStockMoves(before, undefined)),
+            sanitaryEvents: state.sanitaryEvents.map((e) =>
+              e.applicationId === id && e.status === 'executado'
+                ? { ...e, status: 'pendente' as const, executionDate: undefined, applicationId: undefined, updatedAt: now }
+                : e,
+            ),
+          }
+        }),
+
+      updateFeedTroughRefill: (id, change) => {
+        const state = get()
+        const refill = state.feedTroughRefills.find((r) => r.id === id)
+        const trough = refill ? state.feedTroughs.find((t) => t.id === refill.troughId) : undefined
+        if (!refill || !trough) return ['Abastecimento não encontrado.']
+        const fx = editRefillEffects(state.feedTroughRefills, refill, change, trough)
+        if (fx.errors.length > 0) return fx.errors
+        set(applyRefillEffects(state, trough.id, fx, new Date().toISOString()))
+        return []
+      },
+
+      removeFeedTroughRefill: (id) => {
+        const state = get()
+        const refill = state.feedTroughRefills.find((r) => r.id === id)
+        const trough = refill ? state.feedTroughs.find((t) => t.id === refill.troughId) : undefined
+        if (!refill || !trough || refill.active === false) return
+        const now = new Date().toISOString()
+        const fx = removeRefillEffects(state.feedTroughRefills, refill, trough)
+        const next = applyRefillEffects(state, trough.id, fx, now)
+        set({ ...next, feedTroughRefills: markRemoved(next.feedTroughRefills, id, now) })
+      },
+
+      updateAllocation: (id, changes) => {
+        const state = get()
+        const alloc = state.allocations.find((a) => a.id === id)
+        if (!alloc) return ['Lotação não encontrada.']
+        const siblings = state.allocations.filter((a) => a.herdId === alloc.herdId)
+        const fx = editIntervalEffects(siblings, alloc, { startDate: changes.startDate, endDate: changes.endDate })
+        if (fx.errors.length > 0) return fx.errors
+        const now = new Date().toISOString()
+        set({
+          allocations: applyIntervalPatches(state.allocations, fx.patches, now).map((a) =>
+            a.id === id ? { ...a, divisionId: changes.divisionId ?? a.divisionId, headCount: changes.headCount } : a,
+          ),
+        })
+        return []
+      },
+
+      removeAllocation: (id) =>
+        set((state) => {
+          const alloc = state.allocations.find((a) => a.id === id)
+          if (!alloc || alloc.active === false) return state
+          const now = new Date().toISOString()
+          const patches = removeIntervalEffects(state.allocations.filter((a) => a.herdId === alloc.herdId), alloc)
+          return { allocations: applyIntervalPatches(markRemoved(state.allocations, id, now), patches, now) }
+        }),
+
+      updateMembership: (id, changes) => {
+        const state = get()
+        const membership = state.memberships.find((m) => m.id === id)
+        if (!membership) return ['Pertencimento não encontrado.']
+        const siblings = state.memberships.filter((m) => m.bovineId === membership.bovineId)
+        const fx = editIntervalEffects(siblings, membership, { startDate: changes.startDate, endDate: changes.endDate })
+        if (fx.errors.length > 0) return fx.errors
+        const now = new Date().toISOString()
+        const memberships = applyIntervalPatches(state.memberships, fx.patches, now).map((m) =>
+          m.id === id ? { ...m, entryWeightKg: changes.entryWeightKg } : m,
+        )
+        set({ memberships, bovines: refreshHerdCache(state.bovines, memberships, membership.bovineId, now) })
+        return []
+      },
+
+      // Remover um pertencimento reabre o anterior que ele encerrou (o bovino
+      // volta ao rebanho anterior) ou deixa o bovino sem rebanho.
+      removeMembership: (id) =>
+        set((state) => {
+          const membership = state.memberships.find((m) => m.id === id)
+          if (!membership || membership.active === false) return state
+          const now = new Date().toISOString()
+          const patches = removeIntervalEffects(state.memberships.filter((m) => m.bovineId === membership.bovineId), membership)
+          const memberships = applyIntervalPatches(markRemoved(state.memberships, id, now), patches, now)
+          return { memberships, bovines: refreshHerdCache(state.bovines, memberships, membership.bovineId, now) }
+        }),
+
+      updateSeasonPassage: (id, changes) => {
+        const gmd = passageGMD(changes.initialWeight, changes.finalWeight, changes.days)
+        if (gmd === null) return ['Informe pesos e dias válidos para calcular o GMD.']
+        if (changes.finalWeight < changes.initialWeight) return ['O peso final deve ser maior ou igual ao inicial.']
+        set((state) => ({
+          seasonPassages: state.seasonPassages.map((p) =>
+            p.id === id ? { ...p, ...changes, gmd, updatedAt: new Date().toISOString() } : p,
+          ),
+        }))
+        return []
+      },
+
+      removeSeasonPassage: (id) =>
+        set((state) => ({ seasonPassages: markRemoved(state.seasonPassages, id, new Date().toISOString()) })),
+
+      updateBovineTransfer: (id, changes) => {
+        const state = get()
+        const transfer = state.bovineTransfers.find((t) => t.id === id)
+        if (!transfer) return ['Transferência não encontrada.']
+        const bovine = state.bovines.find((b) => b.id === transfer.bovineId)
+        const fx = editTransferDateEffects(transfer, changes.date, state.bovineTransfers, bovine, state.memberships, state.herds)
+        if (fx.errors.length > 0) return fx.errors
+        const now = new Date().toISOString()
+        set({
+          bovineTransfers: state.bovineTransfers.map((t) =>
+            t.id === id ? { ...t, date: changes.date, reason: changes.reason, updatedAt: now } : t,
+          ),
+          memberships: applyIntervalPatches(state.memberships, fx.memberships, now),
+        })
+        return []
+      },
+
+      // Desfazer a transferência: o bovino volta à origem e ao rebanho de lá.
+      removeBovineTransfer: (id) => {
+        const state = get()
+        const transfer = state.bovineTransfers.find((t) => t.id === id)
+        if (!transfer || transfer.active === false) return ['Transferência não encontrada.']
+        const bovine = state.bovines.find((b) => b.id === transfer.bovineId)
+        const fx = reverseTransferEffects(transfer, state.bovineTransfers, bovine, state.memberships, state.herds)
+        if (fx.errors.length > 0 || !fx.bovine) return fx.errors
+        const now = new Date().toISOString()
+        const back = fx.bovine
+        set({
+          bovineTransfers: markRemoved(state.bovineTransfers, id, now),
+          memberships: applyIntervalPatches(state.memberships, fx.memberships, now),
+          bovines: state.bovines.map((b) =>
+            b.id === transfer.bovineId ? { ...b, propertyId: back.propertyId, herdId: back.herdId, updatedAt: now } : b,
+          ),
+        })
+        return []
+      },
+
+      // Estoque: correção do saldo (inventário), do mínimo, do lote e da validade.
+      updateMedicationStock: (id, changes) =>
+        set((state) => ({
+          medicationStocks: state.medicationStocks.map((s) =>
+            s.id === id ? { ...s, ...changes, updatedAt: new Date().toISOString() } : s,
+          ),
+        })),
+
+      removeMedicationStock: (id) =>
+        set((state) => ({ medicationStocks: markRemoved(state.medicationStocks, id, new Date().toISOString()) })),
+
+      updateFeedStock: (id, changes) =>
+        set((state) => ({
+          feedStocks: state.feedStocks.map((s) => (s.id === id ? { ...s, ...changes, updatedAt: new Date().toISOString() } : s)),
+        })),
+
+      removeFeedStock: (id) =>
+        set((state) => ({ feedStocks: markRemoved(state.feedStocks, id, new Date().toISOString()) })),
 
       // ── Financeiro ──
 
@@ -1214,8 +1513,8 @@ export const useFarmStore = create<FarmState>()(
                 : t,
             ),
             allocations: state.allocations.map((a) =>
-              a.divisionId === divisionId && a.active
-                ? { ...a, active: false, endDate: today }
+              a.divisionId === divisionId && isOpenInterval(a)
+                ? { ...a, endDate: today }
                 : a,
             ),
           }
@@ -1230,8 +1529,8 @@ export const useFarmStore = create<FarmState>()(
               h.id === herdId ? { ...h, position: undefined } : h,
             ),
             allocations: state.allocations.map((a) =>
-              a.herdId === herdId && a.active
-                ? { ...a, active: false, endDate: today }
+              a.herdId === herdId && isOpenInterval(a)
+                ? { ...a, endDate: today }
                 : a,
             ),
           }
@@ -1270,8 +1569,8 @@ export const useFarmStore = create<FarmState>()(
                 : t,
             ),
             allocations: state.allocations.map((a) =>
-              farmDivIds.has(a.divisionId) && a.active
-                ? { ...a, active: false, endDate: today }
+              farmDivIds.has(a.divisionId) && isOpenInterval(a)
+                ? { ...a, endDate: today }
                 : a,
             ),
           }
@@ -1294,12 +1593,14 @@ export const useFarmStore = create<FarmState>()(
       // v3: modelo v2.6 (abastecimentos como coleção, situação do bovino,
       // venda com cliente, código e itens). Ver src/store/farmMigrations.ts.
       // v4: registro das execuções da rotina de demonstração (`demoRuns`).
-      version: 4,
+      // v5: lotação encerrada deixa de usar `active: false` (Etapa 4).
+      version: 5,
       migrate: (persistedState: unknown, version: number) => {
         let state = persistedState as PersistedFarmState & { forages?: unknown }
         if (version < 2) delete state.forages
         if (version < 3) state = migrateToV3(state as Parameters<typeof migrateToV3>[0]) as typeof state
         if (version < 4) state = { ...state, demoRuns: state.demoRuns ?? [] }
+        if (version < 5) state = migrateToV5(state)
         return state
       },
       onRehydrateStorage: reportRehydrateErrors<FarmState>(),

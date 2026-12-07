@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import { Beef } from 'lucide-react'
 
 import { useFarmStore } from '@/store/useFarmStore'
+import { useNavigate } from 'react-router-dom'
 import { isBovineActive } from '@/domain/bovine'
 import { kgToArroba } from '@/domain/weight'
 import { formatWeight, formatArrobas } from '@/utils/format'
@@ -13,6 +14,7 @@ const ORIGIN_LABEL: Record<string, string> = { comprado: 'Comprado', doacao: 'Do
 
 export default function InventoryReport() {
   const farm    = useFarmStore((s) => s.farm)
+  const navigate = useNavigate()
   const bovines = useFarmStore((s) => s.bovines)
   const herds   = useFarmStore((s) => s.herds)
 
@@ -67,13 +69,13 @@ export default function InventoryReport() {
         ) : (
           <div className="flex flex-col">
             {rows.map((b) => (
-              <div key={b.id} className="flex items-center gap-3 py-2 border-b border-gray-100 last:border-0">
+              <button type="button" key={b.id} onClick={() => navigate(`/bovines/${b.id}`)} className="w-full text-left flex items-center gap-3 py-2 px-2 -mx-2 rounded-lg border-b border-gray-100 last:border-0 hover:bg-gray-50 transition-colors">
                 <div className="flex-1 min-w-0">
                   <p className="text-caption text-gray-900 truncate">{b.name}{b.earTag ? ` · ${b.earTag}` : ''}</p>
                   <p className="text-[11px] text-gray-400 truncate">{b.breed} · {herdName(b.herdId) ?? 'Sem rebanho'}</p>
                 </div>
                 <span className="font-data text-caption text-gray-900 tabular-nums shrink-0">{formatWeight(b.currentWeight)}</span>
-              </div>
+              </button>
             ))}
           </div>
         )}

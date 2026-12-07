@@ -16,6 +16,8 @@ import {
 } from 'recharts'
 
 import { useFarmStore } from '@/store/useFarmStore'
+import { MoreDetails } from '@/components/detail/DetailView.tsx'
+import RefillRecordModal from '@/components/records/RefillRecord.tsx'
 import type { FeedTrough, FeedTroughRefill } from '@/types/domain'
 import { fillPercentage, troughLevel, troughStatus } from '@/domain/feedTrough'
 import { formatDate } from '@/utils/format'
@@ -340,6 +342,7 @@ export default function FeedTroughDetail() {
 
   // Refill modal state
   const [refillOpen, setRefillOpen]     = useState(false)
+  const [openRefillId, setOpenRefillId] = useState<string | null>(null)
   const [refillAmount, setRefillAmount] = useState(200)
   const [refillFeedId, setRefillFeedId] = useState('')
   const [loading, setLoading]           = useState(false)
@@ -544,6 +547,14 @@ export default function FeedTroughDetail() {
         </SectionCard>
       )}
 
+      {/* ── Atributos do cadastro (v2.6) ─────────────────────────────── */}
+      <MoreDetails rows={[
+        ['Divisão', division?.name],
+        ['Material', MATERIAL_LABEL[t.material] ?? t.material],
+        ['Coberto', t.covered == null ? undefined : t.covered ? 'Sim' : 'Não'],
+        ['Observações', t.notes],
+      ]} />
+
       {/* ── Refill history ────────────────────────────────────────────── */}
       {refills.length > 0 && (
         <SectionCard delay={0.18}>
@@ -557,9 +568,11 @@ export default function FeedTroughDetail() {
               const hpAfter = Math.round(fillPercentage(r.initialKg, t.capacity))
               const isLatest = i === 0
               return (
-                <div
+                <button
+                  type="button"
                   key={r.id}
-                  className="flex items-center justify-between gap-3 py-3 first:pt-0 last:pb-0"
+                  onClick={() => setOpenRefillId(r.id)}
+                  className="w-full flex items-center justify-between gap-3 py-3 first:pt-0 last:pb-0 text-left hover:bg-gray-50 rounded"
                 >
                   <div className="flex items-center gap-3 min-w-0">
                     <div
@@ -578,7 +591,7 @@ export default function FeedTroughDetail() {
                     <p className="font-data text-body text-gray-900 tabular-nums">{r.initialKg} kg</p>
                     <p className="text-caption text-ok tabular-nums">→ {hpAfter}%</p>
                   </div>
-                </div>
+                </button>
               )
             })}
           </div>
@@ -601,6 +614,8 @@ export default function FeedTroughDetail() {
           Abastecer Agora
         </Button>
       </motion.div>
+
+      <RefillRecordModal id={openRefillId} onClose={() => setOpenRefillId(null)} />
 
       {/* ── Refill modal ──────────────────────────────────────────────── */}
       <Modal

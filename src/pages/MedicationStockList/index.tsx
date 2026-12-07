@@ -9,6 +9,7 @@ import { cn } from '@/utils/cn'
 import ConsultScreen from '@/components/consult/ConsultScreen.tsx'
 import Badge from '@/components/ui/Badge.tsx'
 import EmptyState from '@/components/ui/EmptyState.tsx'
+import StockRecordModal from '@/components/records/StockRecord.tsx'
 
 export default function MedicationStockList() {
   const navigate    = useNavigate()
@@ -19,6 +20,7 @@ export default function MedicationStockList() {
 
   const [search, setSearch] = useState('')
   const [showInactive, setShowInactive] = useState(false)
+  const [openId, setOpenId] = useState<string | null>(null)
 
   const medName = (id: string) => medications.find((m) => m.id === id)?.commercialName ?? 'Medicamento'
 
@@ -59,7 +61,7 @@ export default function MedicationStockList() {
               <motion.button
                 key={s.id}
                 layout
-                onClick={() => navigate(`/medications/${s.medicationId}`)}
+                onClick={() => setOpenId(s.id)}
                 className={cn(
                   'flex items-center gap-3 p-3 rounded-xl border bg-white text-left transition-colors',
                   'border-gray-100 hover:border-gray-200 hover:shadow-sm',
@@ -80,6 +82,7 @@ export default function MedicationStockList() {
           })}
         </div>
       )}
+      <StockRecordModal kind="medication" id={openId} onClose={() => setOpenId(null)} />
     </ConsultScreen>
   )
 }

@@ -1,7 +1,7 @@
 import { useNavigate } from 'react-router-dom'
 import { motion, AnimatePresence } from 'framer-motion'
-import { ChevronLeft } from 'lucide-react'
-import type { ReactNode } from 'react'
+import { ChevronDown, ChevronLeft } from 'lucide-react'
+import { useState, type ReactNode } from 'react'
 import Button from '@/components/ui/Button.tsx'
 import AccessDenied, { ACCESS_DENIED_MESSAGE } from '@/components/ui/AccessDenied.tsx'
 
@@ -43,6 +43,44 @@ export function FormSection({ title, children }: { title?: string; children: Rea
     <div className="p-5 flex flex-col gap-4">
       {title && <SectionHeader>{title}</SectionHeader>}
       {children}
+    </div>
+  )
+}
+
+/**
+ * Seção recolhível "Mais detalhes" (Etapa 4, brief §4.3): atributos opcionais
+ * da v2.6, fora do caminho do cadastro rápido. Abre sozinha na edição quando
+ * algum desses campos já está preenchido.
+ */
+export function MoreDetailsSection({ children, defaultOpen = false, hint }: { children: ReactNode; defaultOpen?: boolean; hint?: string }) {
+  const [open, setOpen] = useState(defaultOpen)
+  return (
+    <div className="p-5 flex flex-col gap-4">
+      <button
+        type="button"
+        onClick={() => setOpen((o) => !o)}
+        className="flex items-center justify-between gap-3 text-left"
+        aria-expanded={open}
+      >
+        <span>
+          <SectionHeader>Mais detalhes</SectionHeader>
+          {hint && !open && <span className="block text-caption text-gray-400 mt-1">{hint}</span>}
+        </span>
+        <ChevronDown size={16} className={`text-gray-400 transition-transform ${open ? 'rotate-180' : ''}`} />
+      </button>
+      <AnimatePresence initial={false}>
+        {open && (
+          <motion.div
+            initial={{ height: 0, opacity: 0 }}
+            animate={{ height: 'auto', opacity: 1 }}
+            exit={{ height: 0, opacity: 0 }}
+            transition={{ duration: 0.18 }}
+            className="overflow-hidden"
+          >
+            <div className="flex flex-col gap-4 pt-1">{children}</div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   )
 }

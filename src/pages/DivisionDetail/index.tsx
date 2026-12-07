@@ -1,27 +1,26 @@
 import { useMemo, useState } from 'react'
-import { useNavigate, useParams } from 'react-router-dom'
-import { motion } from 'framer-motion'
-import { ChevronLeft, Layers, Pencil, Trash2, RotateCcw, Droplets, ArrowLeftRight } from 'lucide-react'
-import type { ReactNode } from 'react'
+import { Link, useNavigate, useParams } from 'react-router-dom'
+import { Layers, Pencil, Trash2, RotateCcw, Droplets, ArrowLeftRight, CirclePile } from 'lucide-react'
 
 import { useFarmStore } from '@/store/useFarmStore'
 import { useAccess } from '@/hooks/useAccess'
 import { useToast } from '@/hooks/useToast'
-import { formatArea, formatDate } from '@/utils/format'
+import { isBovineActive } from '@/domain/bovine'
+import { isOpenInterval } from '@/domain/intervals'
+import { divisionStockingRate, getStockingStatus, supportCapacity } from '@/domain/stocking'
+import { troughStatus } from '@/domain/feedTrough'
+import { formatArea, formatDate, formatStockingRate } from '@/utils/format'
 import { DIVISION_TYPE_LABEL } from '@/utils/labels'
+import {
+  AuditFooter, DetailNotFound, DetailPage, DetailRow, DetailSection, MoreDetails, RelatedList,
+} from '@/components/detail/DetailView.tsx'
+import PolygonPreview from '@/components/detail/PolygonPreview.tsx'
+import AllocationRecordModal from '@/components/records/AllocationRecord.tsx'
 import Button from '@/components/ui/Button.tsx'
 import Badge from '@/components/ui/Badge.tsx'
 import Modal from '@/components/ui/Modal.tsx'
-import EmptyState from '@/components/ui/EmptyState.tsx'
 
-function DataRow({ label, value }: { label: string; value: ReactNode }) {
-  return (
-    <div className="flex items-center justify-between py-2 border-b border-gray-100 last:border-0">
-      <span className="text-caption text-gray-400">{label}</span>
-      <span className="text-caption font-medium text-gray-900 text-right">{value}</span>
-    </div>
-  )
-}
+const STATUS_BADGE = { ok: 'ok', warning: 'warning', alert: 'alert' } as const
 
 export default function DivisionDetail() {
   const navigate = useNavigate()
@@ -30,38 +29,43 @@ export default function DivisionDetail() {
   const { can }  = useAccess()
 
   const division    = useFarmStore((s) => s.divisions.find((d) => d.id === id))
+  const farms       = useFarmStore((s) => s.farms)
   const forages     = useFarmStore((s) => s.forages)
   const feedTroughs = useFarmStore((s) => s.feedTroughs)
   const herds       = useFarmStore((s) => s.herds)
+  const bovines     = useFarmStore((s) => s.bovines)
   const allocations = useFarmStore((s) => s.allocations)
   const updateDivision = useFarmStore((s) => s.updateDivision)
 
   const [confirmRemove, setConfirmRemove] = useState(false)
+  const [openAlloc, setOpenAlloc] = useState<string | null>(null)
 
-  const troughs = useMemo(() => feedTroughs.filter((t) => t.divisionId === id), [feedTroughs, id])
+  const troughs = useMemo(() => feedTroughs.filter((t) => t.divisionId === id && t.active !== false), [feedTroughs, id])
   const divAllocations = useMemo(
     () => allocations
-      .filter((a) => a.divisionId === id)
+      .filter((a) => a.divisionId === id && a.active !== false)
       .sort((a, b) => (b.startDate ?? '').localeCompare(a.startDate ?? '')),
     [allocations, id],
   )
+  // Rebanhos lotados agora, com cabeças e peso médio dos bovinos ativos.
+  const loads = useMemo(() => divAllocations.filter(isOpenInterval).map((a) => {
+    const members = bovines.filter((b) => b.herdId === a.herdId && isBovineActive(b))
+    const avg = members.length ? members.reduce((s, b) => s + b.currentWeight, 0) / members.length : 0
+    return { allocation: a, herd: herds.find((h) => h.id === a.herdId), headCount: members.length, averageWeightKg: avg }
+  }), [divAllocations, bovines, herds])
 
   if (!division) {
-    return (
-      <div className="max-w-xl mx-auto">
-        <EmptyState
-          icon={<Layers size={28} />}
-          title="Divisão não encontrada"
-          description="O registro pode ter sido removido em definitivo."
-          action={{ label: 'Voltar à lista', onClick: () => navigate('/divisions') }}
-        />
-      </div>
-    )
+    return <DetailNotFound icon={<Layers size={28} />} title="Divisão não encontrada" backTo="/divisions" />
   }
 
   const inactive = division.active === false
+  const farm = farms.find((f) => f.id === division.farmId)
   const forage = division.forageId ? forages.find((f) => f.id === division.forageId) : undefined
   const herdName = (hid: string) => herds.find((h) => h.id === hid)?.name ?? 'Rebanho'
+  const capacity = supportCapacity(division, forage?.name)
+  const stocking = divisionStockingRate(loads, division.area)
+  const stockingStatus = getStockingStatus(stocking, capacity)
+  const today = new Date()
 
   function handleRemove() {
     updateDivision(division!.id, { active: false, updatedAt: new Date().toISOString() })
@@ -74,96 +78,97 @@ export default function DivisionDetail() {
   }
 
   return (
-    <motion.div
-      initial={{ opacity: 0, y: 16 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.25, ease: 'easeOut' }}
-      className="max-w-xl mx-auto"
+    <DetailPage
+      title={division.name}
+      subtitle={DIVISION_TYPE_LABEL[division.type] ?? division.type}
+      backTo="/divisions"
+      badge={inactive ? <Badge variant="neutral">Removida</Badge> : undefined}
+      actions={can.writeHusbandry && (inactive ? (
+        <Button variant="secondary" icon={<RotateCcw size={15} />} onClick={handleRestore} fullWidth>Restaurar</Button>
+      ) : (
+        <>
+          <Button variant="secondary" icon={<Pencil size={15} />} onClick={() => navigate(`/divisions/${division.id}/edit`)}>Editar</Button>
+          <Button variant="ghost" icon={<Trash2 size={15} />} onClick={() => setConfirmRemove(true)} className="text-alert">Remover</Button>
+        </>
+      ))}
+      footer={<AuditFooter createdAt={division.createdAt} updatedAt={division.updatedAt} />}
     >
-      {/* Header */}
-      <div className="flex items-center gap-3 mb-6">
-        <button
-          onClick={() => navigate('/divisions')}
-          className="flex items-center justify-center w-9 h-9 rounded-full hover:bg-gray-100 active:bg-gray-200 transition-colors text-gray-600 shrink-0"
-          aria-label="Voltar"
-        >
-          <ChevronLeft size={22} />
-        </button>
-        <div className="flex-1 min-w-0">
-          <h1 className="text-title font-bold text-gray-900 truncate">{division.name}</h1>
-          <p className="text-caption text-gray-400">{DIVISION_TYPE_LABEL[division.type] ?? division.type}</p>
+      <DetailSection>
+        <PolygonPreview
+          outline={farm ? { geo: farm.geoPolygon, plane: farm.polygon } : undefined}
+          area={{ geo: division.geoPolygon, plane: division.polygon }}
+        />
+        <div className="mt-3">
+          <DetailRow label="Área" value={formatArea(division.area)} mono />
+          <DetailRow label="Situação" value={<Badge variant={division.status === 'active' ? 'ok' : 'neutral'} size="sm">{division.status === 'active' ? 'Ativa' : 'Inativa'}</Badge>} />
+          <DetailRow label="Forragem ativa" value={forage ? `${forage.name}${division.forageStartDate ? ` desde ${formatDate(division.forageStartDate)}` : ''}` : 'Sem forrageira'} />
+          <DetailRow
+            label="Capacidade de suporte"
+            value={`${formatStockingRate(capacity)}${division.supportCapacityUaHa ? ' (informada)' : ' (referência da forrageira)'}`}
+          />
+          <DetailRow
+            label="Lotação praticada"
+            value={<span className="inline-flex items-center gap-2 font-data tabular-nums">
+              {formatStockingRate(stocking)}
+              {loads.length > 0 && <Badge variant={STATUS_BADGE[stockingStatus]} size="sm">{Math.round((stocking / capacity) * 100)}% da capacidade</Badge>}
+            </span>}
+          />
         </div>
-        {inactive && <Badge variant="neutral">Inativa</Badge>}
-      </div>
+      </DetailSection>
 
-      {/* Dados */}
-      <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5">
-        <DataRow label="Tipo" value={DIVISION_TYPE_LABEL[division.type] ?? division.type} />
-        <DataRow label="Área" value={<span className="font-data tabular-nums">{formatArea(division.area)}</span>} />
-        <DataRow label="Status" value={
-          <Badge variant={division.status === 'active' ? 'ok' : 'neutral'} size="sm">
-            {division.status === 'active' ? 'Ativa' : 'Inativa'}
-          </Badge>
-        } />
-        <DataRow label="Forrageira" value={forage?.name ?? 'Sem forrageira'} />
-        {division.forageStartDate && <DataRow label="Implantação" value={formatDate(division.forageStartDate)} />}
-        <DataRow label="Cochos" value={String(troughs.length)} />
-      </div>
+      <MoreDetails rows={[
+        ['Capacidade informada', division.supportCapacityUaHa ? formatStockingRate(division.supportCapacityUaHa) : undefined],
+        ['Propriedade', farm?.name],
+        ['Observações', division.notes],
+      ]} />
 
-      {/* Cochos */}
-      {troughs.length > 0 && (
-        <div className="mt-4 bg-white rounded-2xl border border-gray-100 shadow-sm p-5">
-          <p className="text-[11px] font-semibold uppercase tracking-widest text-gray-400 mb-3">Cochos na divisão</p>
-          <div className="flex flex-col">
-            {troughs.map((t) => (
-              <div key={t.id} className="flex items-center gap-3 py-2 border-b border-gray-100 last:border-0">
-                <Droplets size={14} className="text-gray-300 shrink-0" />
-                <span className="text-caption text-gray-900 flex-1">{t.identifier}</span>
-                <span className="font-data text-caption text-gray-500 tabular-nums">{t.currentAmount}/{t.capacity} kg</span>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
+      <DetailSection title={`Rebanhos lotados (${loads.length})`}>
+        <RelatedList
+          empty="Nenhum rebanho nesta divisão agora."
+          items={loads.map((l) => ({
+            id: l.allocation.id,
+            icon: <CirclePile size={14} />,
+            primary: l.herd?.name ?? 'Rebanho',
+            secondary: `Desde ${formatDate(l.allocation.startDate)} · ${l.headCount} cab.`,
+            onClick: l.herd ? () => navigate(`/herds/${l.herd!.id}`) : undefined,
+          }))}
+        />
+      </DetailSection>
 
-      {/* Histórico de lotação */}
-      <div className="mt-4 bg-white rounded-2xl border border-gray-100 shadow-sm p-5">
-        <p className="text-[11px] font-semibold uppercase tracking-widest text-gray-400 mb-3">Histórico de lotação</p>
-        {divAllocations.length === 0 ? (
-          <p className="text-caption text-gray-400">Nenhuma lotação registrada.</p>
-        ) : (
-          <div className="flex flex-col">
-            {divAllocations.map((a) => (
-              <div key={a.id} className="flex items-center gap-3 py-2 border-b border-gray-100 last:border-0">
-                <ArrowLeftRight size={14} className="text-gray-300 shrink-0" />
-                <span className="text-caption text-gray-900 flex-1 truncate">{herdName(a.herdId)}</span>
-                <span className="text-caption text-gray-400 tabular-nums">{formatDate(a.startDate)}</span>
-                {a.active && <Badge variant="ok" size="sm">Atual</Badge>}
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
+      <DetailSection title={`Cochos (${troughs.length})`}>
+        <RelatedList
+          empty="Nenhum cocho nesta divisão."
+          items={troughs.map((t) => {
+            const st = troughStatus(t, today)
+            return {
+              id: t.id,
+              icon: <Droplets size={14} />,
+              primary: t.identifier,
+              secondary: `${Math.round(st.remainingKg)} de ${t.capacity} kg estimados hoje`,
+              trailing: <Badge variant={STATUS_BADGE[st.level]} size="sm">{Math.round(st.percentage)}%</Badge>,
+              onClick: () => navigate(`/feed-troughs/${t.id}`),
+            }
+          })}
+        />
+      </DetailSection>
 
-      {/* Ações */}
-      {can.writeHusbandry && (
-        <div className="mt-6 flex gap-3 pb-4">
-          {inactive ? (
-            <Button variant="secondary" icon={<RotateCcw size={15} />} onClick={handleRestore} fullWidth>
-              Restaurar
-            </Button>
-          ) : (
-            <>
-              <Button variant="secondary" icon={<Pencil size={15} />} onClick={() => navigate(`/divisions/${division.id}/edit`)}>
-                Editar
-              </Button>
-              <Button variant="ghost" icon={<Trash2 size={15} />} onClick={() => setConfirmRemove(true)} className="text-alert">
-                Remover
-              </Button>
-            </>
-          )}
-        </div>
-      )}
+      <DetailSection title={`Histórico de lotação (${divAllocations.length})`}>
+        <RelatedList
+          empty="Nenhuma lotação registrada."
+          items={divAllocations.map((a) => ({
+            id: a.id,
+            icon: <ArrowLeftRight size={14} />,
+            primary: herdName(a.herdId),
+            secondary: `${formatDate(a.startDate)}${a.endDate ? ` a ${formatDate(a.endDate)}` : ' até hoje'}${a.headCount != null ? ` · ${a.headCount} cab.` : ''}`,
+            trailing: isOpenInterval(a) ? <Badge variant="ok" size="sm">Atual</Badge> : undefined,
+            onClick: () => setOpenAlloc(a.id),
+          }))}
+        />
+      </DetailSection>
+
+      {farm && <p className="text-[11px] text-gray-400 text-center">Propriedade: <Link to={`/properties/${farm.id}`} className="text-primary hover:underline">{farm.name}</Link></p>}
+
+      <AllocationRecordModal id={openAlloc} onClose={() => setOpenAlloc(null)} />
 
       <Modal
         isOpen={confirmRemove}
@@ -182,6 +187,6 @@ export default function DivisionDetail() {
           ativas, mas o histórico (lotações, cochos) é preservado e ela pode ser restaurada.
         </p>
       </Modal>
-    </motion.div>
+    </DetailPage>
   )
 }
