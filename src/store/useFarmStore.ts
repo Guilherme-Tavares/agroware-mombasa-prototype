@@ -39,15 +39,25 @@ import type {
   SaleItem,
   CashRegister,
   FinancialEntry,
+  PaymentMethod,
 } from '@/types/domain'
 import type { DemoRun } from '@/types/demo'
 import { FORAGE_SPECIES } from '@/data/forageSpecies'
 import { planRefill, troughStatus } from '@/domain/feedTrough'
 import { isBovineActive } from '@/domain/bovine'
-import { computeSaleTotals, confirmSaleEffects, validateSaleConfirmation } from '@/domain/sale'
+import {
+  cancelSaleEffects, computeSaleTotals, confirmSaleEffects, draftSaleCode, validateSaleConfirmation,
+} from '@/domain/sale'
 import type { SaleEffects } from '@/domain/sale'
 import { nextDocumentCode } from '@/domain/documentCode'
-import { withdrawalEndDate } from '@/domain/withdrawal'
+import { withdrawalEndDate, withdrawalUntil } from '@/domain/withdrawal'
+import { closeSummary, openCashBlockers, reopenBlockers } from '@/domain/cash'
+import {
+  applyUndo, buildReversal, isOverdue, openRegisterOf, reverseBlockers, saleEntry, settleBlockers, settlePatch,
+  syncLinkedEntry, undoEntryEffects, validateManualEntry,
+  type LinkContext, type LinkedEntryTarget, type ManualEntryInput,
+} from '@/domain/finance'
+import { round2 } from '@/domain/weight'
 import { adjustStock, applicationStockMoves } from '@/domain/stock'
 import { bovineWeightCache } from '@/domain/weighing'
 import { editRefillEffects, removeRefillEffects, type RefillChange, type RefillEffects } from '@/domain/refill'
@@ -56,7 +66,7 @@ import {
 } from '@/domain/intervals'
 import { editTransferDateEffects, reverseTransferEffects } from '@/domain/transfer'
 import { passageGMD } from '@/domain/gmd'
-import { formatDate } from '@/utils/format'
+import { formatCurrency, formatDate } from '@/utils/format'
 import { persistStorage, reportRehydrateErrors } from '@/store/persistStorage'
 import { migrateToV3, migrateToV5 } from '@/store/farmMigrations'
 import type { NotificationSeverity } from '@/types/domain'
@@ -108,6 +118,7 @@ function markRemoved<T extends { id: string }>(list: T[], id: string, now: strin
 
 const WEIGH_LATE_DAYS = 45
 const EVENT_SOON_DAYS = 14
+const EXPIRY_SOON_DAYS = 30
 
 interface DerivedCondition {
   type: string
@@ -193,6 +204,48 @@ function deriveConditions(state: FarmState): DerivedCondition[] {
       title: `${e.type} em breve`,
       message: `Programado para ${formatDate(e.scheduledDate)} (${d} dia${d !== 1 ? 's' : ''}).`,
       severity: 'informativo',
+    })
+  })
+
+  // Lançamento vencido (Etapa 5)
+  const todayStr = todayISO()
+  state.financialEntries.filter((e) => e.propertyId === propertyId && isOverdue(e, todayStr)).forEach((e) => {
+    out.push({
+      type: 'lancamento_vencido', referenceType: 'financialEntry', referenceId: e.id, propertyId,
+      title: `${e.type === 'entrada' ? 'Recebimento' : 'Pagamento'} vencido`,
+      message: `${e.description}: ${formatCurrency(e.amount)}, venceu em ${formatDate(e.dueDate!)}.`,
+      severity: 'atencao',
+    })
+  })
+
+  // Validade de medicamento ou alimento em até 30 dias (ou já vencida), com saldo
+  const expiry = (referenceType: string, id: string, name: string, expiryDate: string) => {
+    const d = daysUntil(expiryDate)
+    if (d > EXPIRY_SOON_DAYS) return
+    out.push({
+      type: 'validade_proxima', referenceType, referenceId: id, propertyId,
+      title: `Validade ${d < 0 ? 'vencida' : 'próxima'} · ${name}`,
+      message: d < 0 ? `Venceu em ${formatDate(expiryDate)}.` : `Vence em ${formatDate(expiryDate)} (${d} dia${d !== 1 ? 's' : ''}).`,
+      severity: d < 0 ? 'critico' : 'atencao',
+    })
+  }
+  state.medicationStocks.filter((s) => s.propertyId === propertyId && s.active !== false && s.expiryDate && s.quantity > 0).forEach((s) => {
+    expiry('medicationStock', s.id, state.medications.find((m) => m.id === s.medicationId)?.commercialName ?? 'medicamento', s.expiryDate!)
+  })
+  state.feedStocks.filter((s) => s.propertyId === propertyId && s.active !== false && s.expiryDate && s.quantity > 0).forEach((s) => {
+    expiry('feedStock', s.id, state.feeds.find((f) => f.id === s.feedId)?.name ?? 'alimento', s.expiryDate!)
+  })
+
+  // Venda em rascunho com bovino em carência na data da venda
+  state.sales.filter((v) => v.propertyId === propertyId && v.status === 'rascunho' && v.active !== false).forEach((v) => {
+    const n = state.saleItems
+      .filter((i) => i.saleId === v.id && i.active !== false)
+      .filter((i) => withdrawalUntil(state.medicationApplications, i.bovineId, v.date)).length
+    if (n > 0) out.push({
+      type: 'venda_carencia', referenceType: 'sale', referenceId: v.id, propertyId,
+      title: 'Venda em rascunho com animal em carência',
+      message: `${n} bovino${n !== 1 ? 's' : ''} em carência na data da venda (${formatDate(v.date)}).`,
+      severity: 'atencao',
     })
   })
 
@@ -288,8 +341,9 @@ interface FarmState {
   removeUserAccess: (userPropertyId: string) => void
   transferOwnership: (propertyId: string, newOwnerId: string) => void
   updateFarm: (updates: Partial<Farm>) => void
-  addBovine: (bovine: Bovine) => void
-  updateBovine: (id: string, updates: Partial<Bovine>) => void
+  /** Com `finance`, mantém o lançamento de aquisição (valor de aquisição) em sincronia. Devolve os erros. */
+  addBovine: (bovine: Bovine, opts?: { finance?: FinanceOptions }) => string[]
+  updateBovine: (id: string, updates: Partial<Bovine>, opts?: { finance?: FinanceOptions }) => string[]
   allocateHerd: (allocation: Allocation) => void
   deallocateHerd: (herdId: string) => void
   refillFeedTrough: (input: RefillInput) => void
@@ -353,14 +407,27 @@ interface FarmState {
   markNotificationRead: (notificationId: string) => void
   markNotificationDismissed: (notificationId: string) => void
   markAllNotificationsRead: () => void
-  addExpense: (expense: Expense) => void
-  updateExpense: (id: string, updates: Partial<Expense>) => void
+  /** Despesa e lançamento de saída vinculado (Etapa 5). Devolve os erros; com erro, nada é gravado. */
+  addExpense: (expense: Expense, opts?: FinanceOptions) => string[]
+  updateExpense: (id: string, updates: Partial<Expense>, opts?: FinanceOptions) => string[]
   addClient: (client: Client) => void
   updateClient: (id: string, updates: Partial<Client>) => void
   addSaleLot: (lot: SaleLot, bovineIds: string[]) => void
   updateSaleLot: (id: string, updates: Partial<SaleLot>) => void
-  /** Vende um lote comercial inteiro, confirmando a venda (ponte até o fluxo completo da Etapa 5). */
-  registerLotSale: (input: LotSaleInput) => LotSaleResult
+  // Venda (RF41, RF62): rascunho editável; confirmada só se cancela.
+  saveSaleDraft: (input: SaleDraftInput) => SaleResult
+  removeSaleDraft: (id: string) => string[]
+  confirmSale: (id: string, opts: FinanceOptions) => SaleResult
+  cancelSale: (id: string, reason: string) => string[]
+  // Caixa (RF79) e lançamentos (RF80)
+  openCashRegister: (input: { openingBalance: number; notes?: string }) => { ok: true; register: CashRegister } | { ok: false; errors: string[] }
+  closeCashRegister: (id: string, counted: number, notes?: string) => string[]
+  reopenCashRegister: (id: string, reason: string) => string[]
+  addManualEntry: (input: ManualEntryInput, opts: FinanceOptions) => string[]
+  updateManualEntry: (id: string, input: ManualEntryInput) => string[]
+  settleEntry: (id: string, input: { date: string; paymentMethod?: PaymentMethod }) => string[]
+  reverseEntry: (id: string) => string[]
+  cancelEntry: (id: string) => string[]
   /** Registra (ou atualiza, pelo id) uma execução da rotina de demonstração. */
   recordDemoRun: (run: DemoRun) => void
   removeDivisionFromMap: (divisionId: string) => void
@@ -378,15 +445,27 @@ export interface RefillInput {
   consumptionRate?: number
 }
 
-export interface LotSaleInput {
-  saleLotId: string
-  /** Nome do comprador: vincula ao cliente com o mesmo nome ou cria um. */
-  clientName: string
+export interface SaleDraftInput {
+  /** Rascunho a atualizar; ausente, cria um. */
+  id?: string
+  clientId: string
+  saleLotId?: string
   date: string
-  pricePerArroba: number
+  pricePerArroba?: number
+  items: { bovineId: string; weightKg: number }[]
+  paymentMethod?: PaymentMethod
+  /** Só na venda a prazo. */
+  dueDate?: string
+  gtaNumber?: string
+  notes?: string
 }
 
-export type LotSaleResult = { ok: true; sale: Sale } | { ok: false; errors: string[] }
+export type SaleResult = { ok: true; sale: Sale } | { ok: false; errors: string[] }
+
+/** "Já paga" ou "receber agora": liquida no caixa aberto. */
+export interface FinanceOptions {
+  settleNow?: boolean
+}
 
 // Campos corrigíveis de cada registro de operação. O vínculo principal (o
 // bovino da pesagem, o rebanho da lotação) não muda: para isso, remove-se o
@@ -414,6 +493,47 @@ function applySaleEffects(state: FarmState, effects: SaleEffects, now: string): 
     saleLots: effects.saleLot
       ? state.saleLots.map((l) => (l.id === effects.saleLot!.id ? { ...l, status: effects.saleLot!.status, updatedAt: now } : l))
       : state.saleLots,
+  }
+}
+
+// ── Financeiro (Etapa 5) ──
+
+const ORIGIN_UNDO_HINT: Record<string, string> = {
+  venda: 'Este lançamento é de uma venda: para desfazê-lo, cancele a venda.',
+  despesa: 'Este lançamento é de uma despesa: corrija ou remova a despesa.',
+  aquisicao_bovino: 'Este lançamento é da aquisição de um bovino: corrija o valor de aquisição no cadastro do bovino.',
+  manual: '',
+  estorno: 'Um estorno não pode ser estornado.',
+}
+
+/** Contexto para as regras de lançamento: usuário, hoje, ids e caixa aberto. */
+function financeCtx(state: FarmState, propertyId: string, link: LinkContext['link'], settleNow: boolean): LinkContext {
+  return {
+    id: crypto.randomUUID(),
+    nextId: () => crypto.randomUUID(),
+    userId: state.currentUserId ?? '',
+    date: todayISO(),
+    now: new Date().toISOString(),
+    propertyId,
+    link,
+    open: openRegisterOf(state.cashRegisters, propertyId),
+    settleNow,
+  }
+}
+
+/** Lançamento que a despesa deve ter (nenhum, se removida). */
+function expenseTarget(e: Expense): LinkedEntryTarget | null {
+  if (e.active === false) return null
+  return { type: 'saida', origin: 'despesa', description: e.description, amount: e.amount, accrualDate: e.date, dueDate: e.date }
+}
+
+/** Lançamento da aquisição do bovino (nenhum, sem valor ou removido). */
+function acquisitionTarget(b: Bovine): LinkedEntryTarget | null {
+  if (b.active === false || !(Number(b.acquisitionValue) > 0)) return null
+  return {
+    type: 'saida', origin: 'aquisicao_bovino',
+    description: `Aquisição de ${b.name}${b.earTag ? ` · ${b.earTag}` : ''}`,
+    amount: b.acquisitionValue!, accrualDate: b.entryDate ?? todayISO(), dueDate: b.entryDate ?? todayISO(),
   }
 }
 
@@ -673,15 +793,31 @@ export const useFarmStore = create<FarmState>()(
           }
         }),
 
-      addBovine: (bovine) =>
-        set((state) => ({ bovines: [...state.bovines, bovine] })),
+      addBovine: (bovine, opts) => {
+        const state = get()
+        const bovines = [...state.bovines, bovine]
+        if (!opts?.finance) { set({ bovines }); return [] }
+        const pid = bovine.propertyId ?? state.activePropertyId ?? ''
+        const sync = syncLinkedEntry(state.financialEntries, acquisitionTarget(bovine), 'aquisicao_bovino',
+          financeCtx(state, pid, { bovineId: bovine.id }, !!opts.finance.settleNow))
+        if (sync.errors.length) return sync.errors
+        set({ bovines, financialEntries: sync.entries })
+        return []
+      },
 
-      updateBovine: (id, updates) =>
-        set((state) => ({
-          bovines: state.bovines.map((b) =>
-            b.id === id ? { ...b, ...updates } : b,
-          ),
-        })),
+      updateBovine: (id, updates, opts) => {
+        const state = get()
+        const bovines = state.bovines.map((b) => (b.id === id ? { ...b, ...updates } : b))
+        if (!opts?.finance) { set({ bovines }); return [] }
+        const next = bovines.find((b) => b.id === id)
+        if (!next) return ['Bovino não encontrado.']
+        const pid = next.propertyId ?? state.activePropertyId ?? ''
+        const sync = syncLinkedEntry(state.financialEntries, acquisitionTarget(next), 'aquisicao_bovino',
+          financeCtx(state, pid, { bovineId: id }, !!opts.finance.settleNow))
+        if (sync.errors.length) return sync.errors
+        set({ bovines, financialEntries: sync.entries })
+        return []
+      },
 
       // Lotação: encerra só a alocação aberta do rebanho (as já encerradas
       // guardam a própria data de fim) e abre a nova.
@@ -1390,8 +1526,17 @@ export const useFarmStore = create<FarmState>()(
           }
         }),
 
-      addExpense: (expense) =>
-        set((state) => ({ expenses: [...state.expenses, { ...expense, userId: expense.userId ?? state.currentUserId ?? undefined }] })),
+      // Despesa (RF39): gera e mantém o lançamento de saída. Remover (active:
+      // false) cancela o pendente ou estorna o pago; restaurar lança de novo.
+      addExpense: (expense, opts) => {
+        const state = get()
+        const e = { ...expense, userId: expense.userId ?? state.currentUserId ?? undefined }
+        const sync = syncLinkedEntry(state.financialEntries, expenseTarget(e), 'despesa',
+          financeCtx(state, e.propertyId, { expenseId: e.id }, !!opts?.settleNow))
+        if (sync.errors.length) return sync.errors
+        set({ expenses: [...state.expenses, e], financialEntries: sync.entries })
+        return []
+      },
 
       addClient: (client) =>
         set((state) => ({ clients: [...state.clients, client] })),
@@ -1401,10 +1546,17 @@ export const useFarmStore = create<FarmState>()(
           clients: state.clients.map((c) => (c.id === id ? { ...c, ...updates } : c)),
         })),
 
-      updateExpense: (id, updates) =>
-        set((state) => ({
-          expenses: state.expenses.map((e) => (e.id === id ? { ...e, ...updates } : e)),
-        })),
+      updateExpense: (id, updates, opts) => {
+        const state = get()
+        const current = state.expenses.find((e) => e.id === id)
+        if (!current) return ['Despesa não encontrada.']
+        const next = { ...current, ...updates }
+        const sync = syncLinkedEntry(state.financialEntries, expenseTarget(next), 'despesa',
+          financeCtx(state, next.propertyId, { expenseId: id }, !!opts?.settleNow))
+        if (sync.errors.length) return sync.errors
+        set({ expenses: state.expenses.map((e) => (e.id === id ? next : e)), financialEntries: sync.entries })
+        return []
+      },
 
       // Lote comercial (RF40): cria o lote e os vínculos N:N com os bovinos.
       addSaleLot: (lot, bovineIds) =>
@@ -1428,67 +1580,301 @@ export const useFarmStore = create<FarmState>()(
           saleLots: state.saleLots.map((l) => (l.id === id ? { ...l, ...updates } : l)),
         })),
 
-      // Venda de lote (RF41): um item por bovino do lote, com o peso atual;
-      // totais, validação e efeitos vêm de src/domain/sale.ts. Confirmar marca
-      // os bovinos como vendidos, encerra os pertencimentos e o lote.
-      registerLotSale: (input) => {
+      // Venda (RF41). O rascunho guarda cliente, itens e pagamento, com código
+      // provisório; os itens do rascunho são substituídos a cada gravação (não
+      // tiveram efeito). Totais e validação vêm de src/domain/sale.ts.
+      saveSaleDraft: (input) => {
         const state = get()
-        const lot = state.saleLots.find((l) => l.id === input.saleLotId)
-        if (!lot) return { ok: false, errors: ['Lote não encontrado.'] }
+        const existing = input.id ? state.sales.find((v) => v.id === input.id) : undefined
+        if (input.id && !existing) return { ok: false, errors: ['Venda não encontrada.'] }
+        if (existing && (existing.status !== 'rascunho' || existing.active === false)) {
+          return { ok: false, errors: ['Só vendas em rascunho podem ser editadas.'] }
+        }
+        const errors: string[] = []
+        if (!input.clientId) errors.push('Selecione o cliente.')
+        if (!input.date) errors.push('Informe a data da venda.')
+        if (errors.length) return { ok: false, errors }
+
         const now = new Date().toISOString()
-
-        const name = input.clientName.trim()
-        const existingClient = state.clients.find(
-          (c) => c.propertyId === lot.propertyId && c.active !== false && c.name.toLowerCase() === name.toLowerCase(),
-        )
-        const client: Client | undefined = existingClient ?? (name
-          ? { id: crypto.randomUUID(), propertyId: lot.propertyId, name, active: true, createdAt: now, updatedAt: now }
-          : undefined)
-
-        const items = state.saleLotBovines
-          .filter((lb) => lb.saleLotId === lot.id && lb.active !== false)
-          .map((lb) => ({ bovineId: lb.bovineId, weightKg: state.bovines.find((b) => b.id === lb.bovineId)?.currentWeight ?? 0 }))
-        const errors = validateSaleConfirmation(
-          { clientId: client?.id, date: input.date, pricePerArroba: input.pricePerArroba, items },
-          state.bovines,
-        )
-        if (errors.length > 0 || !client) return { ok: false, errors }
-
-        const totals = computeSaleTotals(items, input.pricePerArroba)
-        const code = nextDocumentCode(
-          'VND', Number(input.date.slice(0, 4)),
-          state.sales.filter((s) => s.propertyId === lot.propertyId).map((s) => s.code),
-        )
+        const id = existing?.id ?? crypto.randomUUID()
+        const totals = computeSaleTotals(input.items, input.pricePerArroba ?? 0)
         const sale: Sale = {
-          id: crypto.randomUUID(),
-          propertyId: lot.propertyId,
-          clientId: client.id,
-          userId: state.currentUserId ?? '',
-          saleLotId: lot.id,
-          code,
-          status: 'confirmada',
+          id,
+          propertyId: existing?.propertyId ?? state.activePropertyId ?? '',
+          clientId: input.clientId,
+          userId: existing?.userId ?? state.currentUserId ?? '',
+          saleLotId: input.saleLotId,
+          code: existing?.code ?? draftSaleCode(id),
+          status: 'rascunho',
           date: input.date,
+          gtaNumber: input.gtaNumber,
           totalWeightKg: totals.totalWeightKg,
           totalArrobas: totals.totalArrobas,
           pricePerArroba: input.pricePerArroba,
           totalValue: totals.totalValue,
+          paymentMethod: input.paymentMethod,
+          dueDate: input.dueDate,
+          notes: input.notes,
+          active: true,
+          createdAt: existing?.createdAt ?? now,
+          updatedAt: now,
+        }
+        const items: SaleItem[] = totals.items.map((item) => ({
+          id: crypto.randomUUID(), saleId: id, bovineId: item.bovineId, weightKg: item.weightKg,
+          arrobas: item.arrobas, itemValue: item.itemValue, active: true, createdAt: now, updatedAt: now,
+        }))
+        set({
+          sales: existing ? state.sales.map((v) => (v.id === id ? sale : v)) : [...state.sales, sale],
+          saleItems: [...state.saleItems.filter((i) => i.saleId !== id), ...items],
+        })
+        return { ok: true, sale }
+      },
+
+      removeSaleDraft: (id) => {
+        const state = get()
+        const sale = state.sales.find((v) => v.id === id)
+        if (!sale) return ['Venda não encontrada.']
+        if (sale.status !== 'rascunho') return ['Venda confirmada não pode ser removida; cancele-a com motivo.']
+        const now = new Date().toISOString()
+        set({ sales: state.sales.map((v) => (v.id === id ? { ...v, active: false, updatedAt: now } : v)) })
+        return []
+      },
+
+      // Confirmar: código VND, bovinos vendidos, pertencimentos encerrados, lote
+      // vendido e lançamento de entrada (liquidado se à vista com caixa aberto).
+      confirmSale: (id, opts) => {
+        const state = get()
+        const sale = state.sales.find((v) => v.id === id && v.active !== false)
+        if (!sale) return { ok: false, errors: ['Venda não encontrada.'] }
+        if (sale.status !== 'rascunho') return { ok: false, errors: ['A venda já foi confirmada ou cancelada.'] }
+        const draftItems = state.saleItems.filter((i) => i.saleId === id && i.active !== false)
+        const errors = validateSaleConfirmation(
+          { clientId: sale.clientId, date: sale.date, pricePerArroba: sale.pricePerArroba ?? 0, items: draftItems },
+          state.bovines,
+        )
+        if (sale.dueDate && sale.dueDate < sale.date) errors.push('O vencimento não pode ser antes da data da venda.')
+        if (errors.length) return { ok: false, errors }
+
+        const now = new Date().toISOString()
+        const totals = computeSaleTotals(draftItems, sale.pricePerArroba!)
+        const code = nextDocumentCode(
+          'VND', Number(sale.date.slice(0, 4)),
+          state.sales.filter((v) => v.propertyId === sale.propertyId).map((v) => v.code),
+        )
+        const confirmed: Sale = {
+          ...sale, code, status: 'confirmada',
+          totalWeightKg: totals.totalWeightKg, totalArrobas: totals.totalArrobas, totalValue: totals.totalValue,
+          updatedAt: now,
+        }
+        const priced = new Map(totals.items.map((i) => [i.bovineId, i]))
+        const effects = confirmSaleEffects(confirmed, draftItems, state.memberships)
+        const client = state.clients.find((c) => c.id === sale.clientId)
+        const ctx = financeCtx(state, sale.propertyId, { }, !!opts.settleNow)
+        const entry = saleEntry(confirmed, client?.name, ctx.open, !!opts.settleNow, ctx)
+        set({
+          ...applySaleEffects(state, effects, now),
+          sales: state.sales.map((v) => (v.id === id ? confirmed : v)),
+          saleItems: state.saleItems.map((i) => {
+            const p = i.saleId === id ? priced.get(i.bovineId) : undefined
+            return p ? { ...i, arrobas: p.arrobas, itemValue: p.itemValue, updatedAt: now } : i
+          }),
+          financialEntries: [...state.financialEntries, entry],
+        })
+        return { ok: true, sale: confirmed }
+      },
+
+      // Cancelar venda confirmada: motivo obrigatório; bovinos voltam a ativos
+      // (sem reabrir pertencimento); lançamento cancelado ou estornado.
+      cancelSale: (id, reason) => {
+        const state = get()
+        const sale = state.sales.find((v) => v.id === id && v.active !== false)
+        if (!sale) return ['Venda não encontrada.']
+        if (sale.status !== 'confirmada') return ['Só vendas confirmadas podem ser canceladas.']
+        if (!reason.trim()) return ['Informe o motivo do cancelamento.']
+        const ctx = financeCtx(state, sale.propertyId, {}, false)
+        const entry = state.financialEntries.find((e) => e.saleId === id && e.origin === 'venda' && e.active !== false && e.status !== 'cancelado')
+        const fx = undoEntryEffects(entry, state.financialEntries, ctx.open, ctx)
+        if (fx.errors.length) return fx.errors
+        const items = state.saleItems.filter((i) => i.saleId === id && i.active !== false)
+        const effects = cancelSaleEffects(sale, items)
+        set({
+          ...applySaleEffects(state, effects, ctx.now),
+          sales: state.sales.map((v) => (v.id === id
+            ? { ...v, status: 'cancelada', cancelledAt: ctx.now, cancellationReason: reason.trim().slice(0, 255), updatedAt: ctx.now }
+            : v)),
+          financialEntries: applyUndo(state.financialEntries, fx, ctx.now),
+        })
+        return []
+      },
+
+      // ── Caixa (RF79) ──
+      openCashRegister: ({ openingBalance, notes }) => {
+        const state = get()
+        const pid = state.activePropertyId
+        if (!pid) return { ok: false, errors: ['Nenhuma propriedade ativa.'] }
+        const errors = openCashBlockers(state.cashRegisters, pid)
+        if (!(openingBalance >= 0)) errors.push('O saldo inicial não pode ser negativo.')
+        if (errors.length) return { ok: false, errors }
+        const now = new Date().toISOString()
+        const register: CashRegister = {
+          id: crypto.randomUUID(),
+          propertyId: pid,
+          openedByUserId: state.currentUserId ?? '',
+          code: nextDocumentCode('CX', Number(todayISO().slice(0, 4)),
+            state.cashRegisters.filter((r) => r.propertyId === pid).map((r) => r.code)),
+          status: 'aberto',
+          openedAt: now,
+          openingBalance: round2(openingBalance),
+          notes: notes?.trim() || undefined,
           active: true,
           createdAt: now,
           updatedAt: now,
         }
-        const saleItems: SaleItem[] = totals.items.map((item) => ({
-          id: crypto.randomUUID(), saleId: sale.id, bovineId: item.bovineId, weightKg: item.weightKg,
-          arrobas: item.arrobas, itemValue: item.itemValue, active: true, createdAt: now, updatedAt: now,
-        }))
-        const effects = confirmSaleEffects(sale, saleItems, state.memberships)
+        set({ cashRegisters: [...state.cashRegisters, register] })
+        return { ok: true, register }
+      },
 
+      closeCashRegister: (id, counted, notes) => {
+        const state = get()
+        const reg = state.cashRegisters.find((r) => r.id === id)
+        if (!reg || reg.status !== 'aberto') return ['O caixa não está aberto.']
+        if (!Number.isFinite(counted) || counted < 0) return ['Informe o saldo conferido.']
+        const sum = closeSummary(reg, state.financialEntries, counted)
+        const now = new Date().toISOString()
+        const extra = notes?.trim()
         set({
-          ...applySaleEffects(state, effects, now),
-          clients: existingClient ? state.clients : [...state.clients, client],
-          sales: [...state.sales, sale],
-          saleItems: [...state.saleItems, ...saleItems],
+          cashRegisters: state.cashRegisters.map((r) => (r.id === id ? {
+            ...r,
+            status: 'fechado',
+            closedAt: now,
+            closedByUserId: state.currentUserId ?? undefined,
+            calculatedClosingBalance: sum.calculated,
+            countedClosingBalance: sum.counted,
+            difference: sum.difference,
+            notes: extra ? [r.notes, extra].filter(Boolean).join(' · ').slice(-255) : r.notes,
+            updatedAt: now,
+          } : r)),
         })
-        return { ok: true, sale }
+        return []
+      },
+
+      // Reabrir: só o mais recente, com motivo; o fechamento anterior fica nas
+      // observações (os campos de fechamento voltam a vazio, como num caixa aberto).
+      reopenCashRegister: (id, reason) => {
+        const state = get()
+        const reg = state.cashRegisters.find((r) => r.id === id)
+        if (!reg) return ['Caixa não encontrado.']
+        const blockers = reopenBlockers(reg, state.cashRegisters)
+        if (blockers.length) return blockers
+        if (!reason.trim()) return ['Informe o motivo da reabertura.']
+        const now = new Date().toISOString()
+        const record = `Reaberto em ${formatDate(todayISO())}: ${reason.trim()} (fechado antes com conferido ${formatCurrency(reg.countedClosingBalance ?? 0)} e diferença ${formatCurrency(reg.difference ?? 0)})`
+        set({
+          cashRegisters: state.cashRegisters.map((r) => (r.id === id ? {
+            ...r,
+            status: 'aberto',
+            closedAt: undefined,
+            closedByUserId: undefined,
+            calculatedClosingBalance: undefined,
+            countedClosingBalance: undefined,
+            difference: undefined,
+            notes: [r.notes, record].filter(Boolean).join(' · ').slice(-255),
+            updatedAt: now,
+          } : r)),
+        })
+        return []
+      },
+
+      // ── Lançamentos (RF80) ──
+      addManualEntry: (input, opts) => {
+        const state = get()
+        const pid = state.activePropertyId
+        if (!pid) return ['Nenhuma propriedade ativa.']
+        const errors = validateManualEntry(input)
+        const ctx = financeCtx(state, pid, {}, !!opts.settleNow)
+        if (opts.settleNow && !ctx.open) errors.push('Abra o caixa para registrar o lançamento como liquidado.')
+        if (errors.length) return errors
+        const settle = !!opts.settleNow
+        const entry: FinancialEntry = {
+          id: ctx.id,
+          propertyId: pid,
+          userId: ctx.userId,
+          type: input.type,
+          origin: 'manual',
+          description: input.description.trim().slice(0, 150),
+          amount: round2(input.amount),
+          accrualDate: input.accrualDate,
+          dueDate: settle ? undefined : (input.dueDate || input.accrualDate),
+          paymentMethod: input.paymentMethod,
+          status: settle ? 'liquidado' : 'pendente',
+          settledAt: settle ? ctx.date : undefined,
+          cashRegisterId: settle ? ctx.open!.id : undefined,
+          active: true,
+          createdAt: ctx.now,
+          updatedAt: ctx.now,
+        }
+        set({ financialEntries: [...state.financialEntries, entry] })
+        return []
+      },
+
+      updateManualEntry: (id, input) => {
+        const state = get()
+        const entry = state.financialEntries.find((e) => e.id === id)
+        if (!entry) return ['Lançamento não encontrado.']
+        if (entry.origin !== 'manual') return ['Este lançamento é corrigido pela origem (venda, despesa ou bovino).']
+        if (entry.status !== 'pendente') return ['Só lançamentos pendentes podem ser corrigidos; o liquidado se estorna.']
+        const errors = validateManualEntry(input)
+        if (errors.length) return errors
+        const now = new Date().toISOString()
+        set({
+          financialEntries: state.financialEntries.map((e) => (e.id === id ? {
+            ...e, type: input.type, description: input.description.trim().slice(0, 150), amount: round2(input.amount),
+            accrualDate: input.accrualDate, dueDate: input.dueDate || input.accrualDate, paymentMethod: input.paymentMethod, updatedAt: now,
+          } : e)),
+        })
+        return []
+      },
+
+      settleEntry: (id, input) => {
+        const state = get()
+        const entry = state.financialEntries.find((e) => e.id === id)
+        if (!entry) return ['Lançamento não encontrado.']
+        const open = openRegisterOf(state.cashRegisters, entry.propertyId)
+        const errors = settleBlockers(entry, open)
+        if (!input.date) errors.push('Informe a data da liquidação.')
+        if (errors.length) return errors
+        const now = new Date().toISOString()
+        set({
+          financialEntries: state.financialEntries.map((e) => (e.id === id
+            ? { ...e, ...settlePatch(open!, input.date, input.paymentMethod), updatedAt: now }
+            : e)),
+        })
+        return []
+      },
+
+      // Estorno direto só do manual: os demais se desfazem pela origem (cancelar
+      // a venda, remover a despesa, tirar o valor de aquisição), que estorna junto.
+      reverseEntry: (id) => {
+        const state = get()
+        const entry = state.financialEntries.find((e) => e.id === id)
+        if (!entry) return ['Lançamento não encontrado.']
+        if (entry.origin !== 'manual' && entry.origin !== 'estorno') return [ORIGIN_UNDO_HINT[entry.origin]]
+        const ctx = financeCtx(state, entry.propertyId, {}, false)
+        const errors = reverseBlockers(entry, state.financialEntries, ctx.open)
+        if (errors.length) return errors
+        set({ financialEntries: [...state.financialEntries, buildReversal(entry, ctx.open!, ctx)] })
+        return []
+      },
+
+      cancelEntry: (id) => {
+        const state = get()
+        const entry = state.financialEntries.find((e) => e.id === id)
+        if (!entry) return ['Lançamento não encontrado.']
+        if (entry.origin !== 'manual') return [ORIGIN_UNDO_HINT[entry.origin]]
+        if (entry.status !== 'pendente') return ['Só lançamentos pendentes podem ser cancelados; o liquidado se estorna.']
+        const now = new Date().toISOString()
+        set({ financialEntries: state.financialEntries.map((e) => (e.id === id ? { ...e, status: 'cancelado', updatedAt: now } : e)) })
+        return []
       },
 
       recordDemoRun: (run) =>

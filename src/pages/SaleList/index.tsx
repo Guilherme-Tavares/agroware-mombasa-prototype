@@ -7,6 +7,9 @@ import { useFarmStore } from '@/store/useFarmStore'
 import { useAccess } from '@/hooks/useAccess'
 import AccessDenied from '@/components/ui/AccessDenied.tsx'
 import { formatDate, formatCurrency } from '@/utils/format'
+import { isDraftCode } from '@/domain/sale'
+import { SALE_STATUS_LABEL } from '@/utils/labels'
+import Badge from '@/components/ui/Badge.tsx'
 import ConsultScreen from '@/components/consult/ConsultScreen.tsx'
 import EmptyState from '@/components/ui/EmptyState.tsx'
 
@@ -48,7 +51,7 @@ export default function SaleList() {
   return (
     <ConsultScreen
       title="Vendas"
-      subtitle={`${filtered.length} venda${filtered.length !== 1 ? 's' : ''} · ${formatCurrency(total)}`}
+      subtitle={`${filtered.length} venda${filtered.length !== 1 ? 's' : ''} · ${formatCurrency(total)} confirmados`}
       count={filtered.length}
       search={search}
       onSearch={setSearch}
@@ -62,7 +65,7 @@ export default function SaleList() {
         <EmptyState
           icon={<Tag size={28} />}
           title={search ? 'Nenhuma venda encontrada' : 'Nenhuma venda'}
-          description={search ? 'Ajuste a busca.' : 'Registre a venda de um lote comercial.'}
+          description={search ? 'Ajuste a busca.' : 'Venda bovinos por rebanho, por lote comercial ou individualmente.'}
           action={can.finance ? { label: 'Nova venda', onClick: () => navigate('/sales/new') } : undefined}
         />
       ) : (
@@ -80,10 +83,17 @@ export default function SaleList() {
               <div className="flex-1 min-w-0">
                 <p className="text-body font-medium text-gray-900 truncate">{clientName(s.clientId)}</p>
                 <p className="text-caption text-gray-400 truncate">
-                  {s.code}{lotName(s.saleLotId) ? ` · ${lotName(s.saleLotId)}` : ''} · {formatDate(s.date)}
+                  {isDraftCode(s.code) ? 'Rascunho' : s.code}{lotName(s.saleLotId) ? ` · ${lotName(s.saleLotId)}` : ''} · {formatDate(s.date)}
                 </p>
               </div>
-              <span className="font-data text-caption text-gray-900 tabular-nums shrink-0">{formatCurrency(s.totalValue ?? 0)}</span>
+              <span className="flex flex-col items-end gap-1 shrink-0">
+                <span className={`font-data text-caption tabular-nums ${s.status === 'cancelada' ? 'text-gray-400 line-through' : 'text-gray-900'}`}>{formatCurrency(s.totalValue ?? 0)}</span>
+                {s.status !== 'confirmada' && (
+                  <Badge variant={s.active === false ? 'neutral' : s.status === 'rascunho' ? 'warning' : 'neutral'} size="sm">
+                    {s.active === false ? 'Removido' : SALE_STATUS_LABEL[s.status]}
+                  </Badge>
+                )}
+              </span>
               <ChevronRight size={16} className="text-gray-300 shrink-0" />
             </motion.button>
           ))}

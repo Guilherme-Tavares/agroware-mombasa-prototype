@@ -9,6 +9,7 @@ import Input from '@/components/ui/Input.tsx'
 import Select from '@/components/ui/Select.tsx'
 import type { SelectOption } from '@/components/ui/Select.tsx'
 import { todayISO } from '@/utils/dates'
+import { openRegisterOf } from '@/domain/finance'
 
 interface Fields {
   categoryId: string
@@ -34,6 +35,11 @@ export default function ExpenseRegister() {
   const updateExpense = useFarmStore((s) => s.updateExpense)
   const toast      = useToast()
   const { can }    = useAccess()
+  const registers  = useFarmStore((s) => s.cashRegisters)
+  const linked     = useFarmStore((s) => s.financialEntries.find((e) => e.expenseId === id && e.origin === 'despesa' && e.active !== false && e.status !== 'cancelado'))
+  const openCash   = openRegisterOf(registers, farm?.id ?? '')
+  const [paid, setPaid] = useState(false)
+  const [storeErrors, setStoreErrors] = useState<string[]>([])
 
   const today = todayISO()
   const [saving, setSaving] = useState(false)
@@ -89,21 +95,19 @@ export default function ExpenseRegister() {
         amount: Number(fields.amount),
         date: fields.date,
       }
-      if (isEdit && id) {
-        updateExpense(id, { ...common, updatedAt: now })
-        toast.success('Despesa atualizada')
-      } else {
-        addExpense({
+      const errs = isEdit && id
+        ? updateExpense(id, { ...common, updatedAt: now })
+        : addExpense({
           id: crypto.randomUUID(),
           propertyId: farm?.id ?? '',
           ...common,
           active: true,
           createdAt: now,
           updatedAt: now,
-        })
-        toast.success('Despesa registrada')
-      }
+        }, { settleNow: paid && !!openCash })
       setSaving(false)
+      if (errs.length) { setStoreErrors(errs); return }
+      toast.success(isEdit ? 'Despesa atualizada' : paid && openCash ? `Despesa registrada e paga no caixa ${openCash.code}` : 'Despesa registrada; o pagamento ficou pendente')
       navigate(-1)
     }, 600)
   }
@@ -171,6 +175,32 @@ export default function ExpenseRegister() {
             error={err('date')}
           />
         </div>
+      </FormSection>
+
+      <FormSection title="Pagamento">
+        {isEdit ? (
+          <p className="text-caption text-gray-500">
+            {linked
+              ? linked.status === 'liquidado'
+                ? 'A despesa já foi paga. Mudar o valor estorna o pagamento anterior e lança o novo valor como pago no caixa aberto.'
+                : 'O pagamento está pendente; o lançamento acompanha a correção. Liquide-o em Caixa e lançamentos.'
+              : 'Sem lançamento vinculado.'}
+          </p>
+        ) : (
+          <label className={`flex items-start gap-2 text-caption ${openCash ? 'text-gray-700' : 'text-gray-400'}`}>
+            <input type="checkbox" disabled={!openCash} checked={paid && !!openCash} onChange={(e) => setPaid(e.target.checked)} className="mt-0.5 accent-primary" />
+            <span>
+              {openCash
+                ? <>Já paga: o lançamento de saída entra liquidado no caixa <strong>{openCash.code}</strong></>
+                : 'Sem caixa aberto, a despesa entra como conta a pagar (pendente), vencendo na data informada.'}
+            </span>
+          </label>
+        )}
+        {storeErrors.length > 0 && (
+          <div role="alert" className="px-3 py-2.5 rounded-xl bg-alert-bg text-alert-dark text-caption">
+            {storeErrors.map((e) => <p key={e}>{e}</p>)}
+          </div>
+        )}
       </FormSection>
 
       <FormSection title="Vínculo (opcional)">

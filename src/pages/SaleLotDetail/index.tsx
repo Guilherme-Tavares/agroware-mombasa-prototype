@@ -35,7 +35,8 @@ export default function SaleLotDetail() {
     return bovines.filter((b) => ids.has(b.id))
   }, [lotBovineLinks, bovines, id])
   const totalWeight = members.reduce((s, b) => s + b.currentWeight, 0)
-  const sale = sales.find((s) => s.saleLotId === id && s.status !== 'cancelada')
+  const sale = sales.find((s) => s.saleLotId === id && s.status === 'confirmada' && s.active !== false)
+  const draft = sales.find((s) => s.saleLotId === id && s.status === 'rascunho' && s.active !== false)
 
   // Financeiro é exclusivo do produtor (escopo §6.2): a leitura também, não
   // apenas o lançamento.
@@ -111,6 +112,17 @@ export default function SaleLotDetail() {
         </button>
       )}
 
+      {draft && !sale && (
+        <button
+          onClick={() => navigate(`/sales/${draft.id}`)}
+          className="mt-4 w-full flex items-center gap-3 p-4 rounded-2xl border border-warning/30 bg-warning-bg text-left hover:bg-warning/10 transition-colors"
+        >
+          <Tag size={18} className="text-warning-dark shrink-0" />
+          <span className="flex-1 text-body text-gray-900">Venda em rascunho desde {formatDate(draft.date)}</span>
+          <span className="text-caption text-warning-dark font-medium">Retomar</span>
+        </button>
+      )}
+
       <div className="mt-4 bg-white rounded-2xl border border-gray-100 shadow-sm p-5">
         <p className="text-[11px] font-semibold uppercase tracking-widest text-gray-400 mb-3">Bovinos do lote</p>
         {members.length === 0 ? (
@@ -137,7 +149,12 @@ export default function SaleLotDetail() {
           {inactive ? (
             <Button variant="secondary" icon={<RotateCcw size={15} />} onClick={handleRestore} fullWidth>Restaurar</Button>
           ) : !sold ? (
-            <Button variant="ghost" icon={<Trash2 size={15} />} onClick={() => setConfirmRemove(true)} className="text-alert">Remover</Button>
+            <>
+              <Button variant="ghost" icon={<Trash2 size={15} />} onClick={() => setConfirmRemove(true)} className="text-alert">Remover</Button>
+              {!draft && (
+                <Button icon={<Tag size={15} />} onClick={() => navigate(`/sales/new?lot=${lot.id}`)} fullWidth>Vender este lote</Button>
+              )}
+            </>
           ) : (
             <p className="text-caption text-gray-400">Lote vendido — registro mantido para histórico.</p>
           )}

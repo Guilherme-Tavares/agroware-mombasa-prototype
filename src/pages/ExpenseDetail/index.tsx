@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { motion } from 'framer-motion'
-import { ChevronLeft, Receipt, Pencil, Trash2, RotateCcw } from 'lucide-react'
+import { ChevronLeft, Receipt, Pencil, Trash2, RotateCcw, Wallet } from 'lucide-react'
 
 import { useFarmStore } from '@/store/useFarmStore'
 import { useAccess } from '@/hooks/useAccess'
@@ -13,7 +13,11 @@ import Button from '@/components/ui/Button.tsx'
 import Badge from '@/components/ui/Badge.tsx'
 import Modal from '@/components/ui/Modal.tsx'
 import EmptyState from '@/components/ui/EmptyState.tsx'
-import { AuditFooter, DetailRow as DataRow } from '@/components/detail/DetailView.tsx'
+import { AuditFooter, DetailRow as DataRow, RelatedList } from '@/components/detail/DetailView.tsx'
+import EntryModal from '@/components/finance/EntryModal.tsx'
+import { entryState } from '@/domain/finance'
+import { ENTRY_STATE_LABEL, ENTRY_STATE_VARIANT } from '@/utils/labels'
+import { todayISO } from '@/utils/dates'
 
 export default function ExpenseDetail() {
   const navigate = useNavigate()
@@ -27,7 +31,10 @@ export default function ExpenseDetail() {
   const herds      = useFarmStore((s) => s.herds)
   const updateExpense = useFarmStore((s) => s.updateExpense)
 
+  const entries = useFarmStore((s) => s.financialEntries)
   const [confirmRemove, setConfirmRemove] = useState(false)
+  const [errors, setErrors] = useState<string[]>([])
+  const [entryId, setEntryId] = useState<string | null>(null)
 
   // Financeiro é exclusivo do produtor (escopo §6.2): a leitura também, não
   // apenas o lançamento.
@@ -53,14 +60,22 @@ export default function ExpenseDetail() {
   const division = expense.divisionId ? divisions.find((d) => d.id === expense.divisionId) : undefined
   const herd = expense.herdId ? herds.find((h) => h.id === expense.herdId) : undefined
 
+  // Lançamentos da despesa e seus estornos (o pago removido é estornado).
+  const own = entries.filter((e) => e.expenseId === expense.id && e.origin === 'despesa' && e.active !== false)
+  const linked = [...own, ...entries.filter((e) => e.origin === 'estorno' && own.some((o) => o.id === e.reversedEntryId))]
+  const paid = own.some((e) => e.status === 'liquidado' && entryState(e, entries, todayISO()) === 'liquidado')
+
   function handleRemove() {
-    updateExpense(expense!.id, { active: false, updatedAt: new Date().toISOString() })
+    const errs = updateExpense(expense!.id, { active: false, updatedAt: new Date().toISOString() })
+    if (errs.length) { setErrors(errs); return }
     setConfirmRemove(false)
-    toast.success('Despesa removida (exclusão lógica).')
+    setErrors([])
+    toast.success(paid ? 'Despesa removida; o pagamento foi estornado no caixa.' : 'Despesa removida; o lançamento pendente foi cancelado.')
   }
   function handleRestore() {
-    updateExpense(expense!.id, { active: true, updatedAt: new Date().toISOString() })
-    toast.success('Despesa restaurada.')
+    const errs = updateExpense(expense!.id, { active: true, updatedAt: new Date().toISOString() })
+    if (errs.length) { toast.error(errs[0]); return }
+    toast.success('Despesa restaurada; o lançamento voltou como pendente.')
   }
 
   return (
@@ -94,6 +109,24 @@ export default function ExpenseDetail() {
         {herd && <DataRow label="Rebanho" value={herd.name} />}
       </div>
 
+      <div className="mt-4 bg-white rounded-2xl border border-gray-100 shadow-sm p-5">
+        <p className="text-[11px] font-semibold uppercase tracking-widest text-gray-400 mb-3">Lançamento financeiro</p>
+        <RelatedList
+          empty="Nenhum lançamento vinculado."
+          items={linked.map((e) => {
+            const st = entryState(e, entries, todayISO())
+            return {
+              id: e.id,
+              icon: <Wallet size={14} />,
+              primary: e.origin === 'estorno' ? `Estorno · ${e.description}` : e.description,
+              secondary: e.status === 'liquidado' && e.settledAt ? `Liquidado em ${formatDate(e.settledAt)}` : e.dueDate ? `Vence em ${formatDate(e.dueDate)}` : undefined,
+              trailing: <Badge variant={ENTRY_STATE_VARIANT[st]} size="sm">{ENTRY_STATE_LABEL[st]}</Badge>,
+              onClick: () => setEntryId(e.id),
+            }
+          })}
+        />
+      </div>
+
       {can.finance && (
         <div className="mt-6 flex gap-3 pb-4">
           {inactive ? (
@@ -119,11 +152,20 @@ export default function ExpenseDetail() {
           </>
         }
       >
-        <p className="text-body text-gray-600">
-          A despesa será desativada por <strong>exclusão lógica</strong> e sai dos totais,
-          mas pode ser restaurada depois.
-        </p>
+        <div className="flex flex-col gap-3">
+          <p className="text-body text-gray-600">
+            A despesa será desativada por <strong>exclusão lógica</strong> e sai dos totais,
+            mas pode ser restaurada depois.{' '}
+            {paid
+              ? 'Como já foi paga, o pagamento é estornado no caixa aberto (abra o caixa antes, se preciso).'
+              : 'O lançamento pendente é cancelado.'}
+          </p>
+          {errors.length > 0 && (
+            <div role="alert" className="px-3 py-2.5 rounded-xl bg-alert-bg text-alert-dark text-caption">{errors.map((e) => <p key={e}>{e}</p>)}</div>
+          )}
+        </div>
       </Modal>
+      <EntryModal entryId={entryId} onClose={() => setEntryId(null)} />
       <AuditFooter createdAt={expense.createdAt} updatedAt={expense.updatedAt} className="mt-2 pb-4" />
     </motion.div>
   )

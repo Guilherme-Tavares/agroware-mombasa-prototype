@@ -24,6 +24,7 @@ import {
   HerdAllocation, MapBaseConfig, WeighingHistory, ApplicationHistory, RefillHistory,
   AllocationHistory, MembershipHistory, PassageHistory, TransferHistory, HistoryList,
   Profile, Settings, Access, FeedTroughDetail, GMD,
+  ClientRegister, ClientList, ClientDetail, Finance, CashRegisterList, CashRegisterDetail, CashFlowReport,
 } from '@/lazyPages.ts'
 
 export const router = createBrowserRouter([
@@ -62,6 +63,7 @@ export const router = createBrowserRouter([
           { path: 'reports/refills', element: <RefillReport /> },
           { path: 'reports/performance', element: <PerformanceReport /> },
           { path: 'reports/inventory', element: <InventoryReport /> },
+          { path: 'reports/cash-flow', element: <CashFlowReport /> },
           { path: 'divisions', element: <DivisionList /> },
           { path: 'divisions/new', element: <DivisionRegister /> },
           { path: 'divisions/:id', element: <DivisionDetail /> },
@@ -104,6 +106,14 @@ export const router = createBrowserRouter([
           { path: 'sales', element: <SaleList /> },
           { path: 'sales/new', element: <SaleRegister /> },
           { path: 'sales/:id', element: <SaleDetail /> },
+          { path: 'sales/:id/edit', element: <SaleRegister /> },
+          { path: 'clients', element: <ClientList /> },
+          { path: 'clients/new', element: <ClientRegister /> },
+          { path: 'clients/:id', element: <ClientDetail /> },
+          { path: 'clients/:id/edit', element: <ClientRegister /> },
+          { path: 'finance', element: <Finance /> },
+          { path: 'cash-registers', element: <CashRegisterList /> },
+          { path: 'cash-registers/:id', element: <CashRegisterDetail /> },
           { path: 'sanitary-events', element: <SanitaryEventList /> },
           { path: 'sanitary-events/new', element: <SanitaryEventRegister /> },
           { path: 'sanitary-events/:id', element: <SanitaryEventDetail /> },

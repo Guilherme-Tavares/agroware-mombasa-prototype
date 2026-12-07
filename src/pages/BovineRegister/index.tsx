@@ -2,6 +2,7 @@ import { useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { Camera, X } from 'lucide-react'
 
+import { openRegisterOf } from '@/domain/finance'
 import { useFarmStore } from '@/store/useFarmStore'
 import { useAccess } from '@/hooks/useAccess'
 import { useToast } from '@/hooks/useToast'
@@ -65,6 +66,9 @@ export default function BovineRegister() {
   const updateBovine = useFarmStore((s) => s.updateBovine)
   const toast        = useToast()
   const { can }      = useAccess()
+  const registers    = useFarmStore((s) => s.cashRegisters)
+  const openCash     = openRegisterOf(registers, farm?.id ?? '')
+  const [acqPaid, setAcqPaid] = useState(false)
 
   const fileRef = useRef<HTMLInputElement>(null)
   const today   = todayISO()
@@ -152,12 +156,13 @@ export default function BovineRegister() {
     const herdId = fields.herdId || null
 
     if (isEdit && id) {
-      updateBovine(id, {
+      const errs = updateBovine(id, {
         ...common,
         entryDate: extra.entryDate || undefined,
         entryWeightKg: Number(extra.entryWeight) > 0 ? Number(extra.entryWeight) : undefined,
         updatedAt: now,
       })
+      if (errs.length) { setSaving(false); toast.error(errs[0]); return }
       if ((existing?.herdId ?? null) !== herdId) {
         setBovineMembership(id, herdId, { startDate: today, entryWeightKg: common.currentWeight })
       }
@@ -175,7 +180,8 @@ export default function BovineRegister() {
         createdAt: now,
         updatedAt: now,
       }
-      addBovine(bovine)
+      const errs = addBovine(bovine, { finance: { settleNow: acqPaid && !!openCash } })
+      if (errs.length) { setSaving(false); toast.error(errs[0]); return }
       if (herdId) setBovineMembership(bovine.id, herdId, { startDate: extra.entryDate || today, entryWeightKg: common.currentWeight })
       toast.success('Bovino cadastrado com sucesso')
     }
@@ -359,7 +365,21 @@ export default function BovineRegister() {
           <Input label="Peso de entrada (kg)" type="number" min="0" step="0.1" value={extra.entryWeight} onChange={(e) => setX('entryWeight', e.target.value)} />
         </div>
         {!isEdit && <p className="text-caption text-gray-400 -mt-2">Se ficarem vazios, a entrada é o peso e a data informados em Peso.</p>}
-        <Input label="Valor de aquisição (R$)" type="number" min="0" step="0.01" value={extra.acquisitionValue} onChange={(e) => setX('acquisitionValue', e.target.value)} />
+        <Input
+          label="Valor de aquisição (R$)"
+          type="number"
+          min="0"
+          step="0.01"
+          value={extra.acquisitionValue}
+          onChange={(e) => setX('acquisitionValue', e.target.value)}
+          helperText={can.finance ? 'Gera um lançamento de saída (aquisição de bovino) no financeiro' : undefined}
+        />
+        {!isEdit && can.finance && Number(extra.acquisitionValue) > 0 && (
+          <label className={`flex items-start gap-2 text-caption -mt-2 ${openCash ? 'text-gray-700' : 'text-gray-400'}`}>
+            <input type="checkbox" disabled={!openCash} checked={acqPaid && !!openCash} onChange={(e) => setAcqPaid(e.target.checked)} className="mt-0.5 accent-primary" />
+            <span>{openCash ? <>Já paga: liquidar no caixa <strong>{openCash.code}</strong></> : 'Sem caixa aberto, a aquisição entra como conta a pagar (pendente).'}</span>
+          </label>
+        )}
         <Textarea label="Observações" rows={2} value={extra.notes} onChange={(e) => setX('notes', e.target.value)} />
       </MoreDetailsSection>
     </FormScreen>

@@ -50,6 +50,7 @@ export default function ReportScreen({
           <button
             onClick={onExport}
             disabled={exportDisabled}
+            aria-label="Exportar CSV"
             className="flex items-center gap-1.5 px-3 h-9 rounded-xl bg-primary text-white text-button hover:bg-primary-dark transition-colors shrink-0 disabled:opacity-50 disabled:cursor-not-allowed"
           >
             <Download size={16} />

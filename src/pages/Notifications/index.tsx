@@ -41,6 +41,8 @@ export default function Notifications() {
       case 'herd': return `/herds/${n.referenceId}`
       case 'sanitaryEvent': return `/sanitary-events/${n.referenceId}`
       case 'invitation': return '/access'
+      case 'financialEntry': return `/finance?entry=${n.referenceId}`
+      case 'sale': return `/sales/${n.referenceId}`
       case 'medicationStock': {
         const st = medicationStocks.find((x) => x.id === n.referenceId)
         return st ? `/medications/${st.medicationId}` : '/medication-stock'

@@ -108,6 +108,55 @@ export const ADMINISTRATION_ROUTE_LABEL: Record<string, string> = {
   outra: 'Outra',
 }
 
+export const PAYMENT_METHOD_LABEL: Record<string, string> = {
+  dinheiro: 'Dinheiro',
+  pix: 'Pix',
+  transferencia: 'Transferência',
+  boleto: 'Boleto',
+  cheque: 'Cheque',
+  outro: 'Outro',
+}
+
+export const PERSON_TYPE_LABEL: Record<string, string> = {
+  fisica: 'Pessoa física',
+  juridica: 'Pessoa jurídica',
+}
+
+export const ENTRY_TYPE_LABEL: Record<string, string> = {
+  entrada: 'Entrada',
+  saida: 'Saída',
+}
+
+export const ENTRY_ORIGIN_LABEL: Record<string, string> = {
+  venda: 'Venda',
+  despesa: 'Despesa',
+  aquisicao_bovino: 'Aquisição de bovino',
+  manual: 'Manual',
+  estorno: 'Estorno',
+}
+
+/** Situação mostrada (src/domain/finance.ts, `entryState`). */
+export const ENTRY_STATE_LABEL: Record<string, string> = {
+  pendente: 'Pendente',
+  vencido: 'Vencido',
+  liquidado: 'Liquidado',
+  estornado: 'Estornado',
+  cancelado: 'Cancelado',
+}
+
+export const ENTRY_STATE_VARIANT: Record<string, 'ok' | 'warning' | 'alert' | 'neutral' | 'info'> = {
+  pendente: 'warning',
+  vencido: 'alert',
+  liquidado: 'ok',
+  estornado: 'neutral',
+  cancelado: 'neutral',
+}
+
+export const CASH_STATUS_LABEL: Record<string, string> = {
+  aberto: 'Aberto',
+  fechado: 'Fechado',
+}
+
 /** Opções de select a partir de um mapa de rótulos. */
 export function labelOptions(labels: Record<string, string>): { value: string; label: string }[] {
   return Object.entries(labels).map(([value, label]) => ({ value, label }))

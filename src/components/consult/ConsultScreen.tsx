@@ -53,6 +53,7 @@ export default function ConsultScreen({
         {onNew && (
           <button
             onClick={onNew}
+            aria-label={newLabel}
             className="flex items-center gap-1.5 px-3 h-9 rounded-xl bg-primary text-white text-button hover:bg-primary-dark transition-colors shrink-0"
           >
             <Plus size={16} />

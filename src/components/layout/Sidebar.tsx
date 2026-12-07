@@ -1,5 +1,7 @@
 import { NavLink } from 'react-router-dom'
 import {
+  Wallet,
+  Contact,
   Home,
   Map,
   MapPinned,
@@ -114,7 +116,9 @@ const NAV_SECTIONS: { title?: string; items: NavItem[] }[] = [
   {
     title: 'Financeiro',
     items: [
+      { to: '/finance', label: 'Caixa e lançamentos', icon: <Wallet size={18} />, end: true, requires: 'finance' },
       { to: '/sales', label: 'Vendas', icon: <Tag size={18} />, end: true, requires: 'finance' },
+      { to: '/clients', label: 'Clientes', icon: <Contact size={18} />, end: true, requires: 'finance' },
       { to: '/sale-lots', label: 'Lotes comerciais', icon: <Package size={18} />, end: true, requires: 'finance' },
       { to: '/expenses', label: 'Despesas', icon: <Receipt size={18} />, end: true, requires: 'finance' },
       { to: '/expense-categories', label: 'Categorias', icon: <DollarSign size={18} />, end: true, requires: 'finance' },

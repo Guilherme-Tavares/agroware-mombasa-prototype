@@ -117,3 +117,25 @@ export function cancelSaleEffects(
     saleLot: sale.saleLotId ? { id: sale.saleLotId, status: 'disponivel' } : undefined,
   }
 }
+
+/**
+ * Código da venda em rascunho. O código definitivo (VND-AAAA-NNNN) só é
+ * emitido na confirmação, para que rascunhos descartados não deixem lacunas na
+ * sequência; até lá a venda guarda um código provisório único, derivado do id
+ * (o DDL exige `codigo` preenchido e único por propriedade).
+ */
+export function draftSaleCode(saleId: string): string {
+  return `RASCUNHO-${saleId.replace(/-/g, '').slice(0, 8).toUpperCase()}`
+}
+
+export function isDraftCode(code: string): boolean {
+  return code.startsWith('RASCUNHO-')
+}
+
+/** Pagamento: a prazo exige vencimento posterior à data da venda (no mesmo dia, é à vista). */
+export function validateSalePayment(sale: { date?: string; dueDate?: string; term: 'avista' | 'aprazo' }): string[] {
+  if (sale.term !== 'aprazo') return []
+  if (!sale.dueDate) return ['Informe o vencimento da venda a prazo.']
+  if (sale.date && sale.dueDate <= sale.date) return ['O vencimento da venda a prazo deve ser depois da data da venda.']
+  return []
+}

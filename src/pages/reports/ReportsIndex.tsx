@@ -1,7 +1,7 @@
 import { useNavigate } from 'react-router-dom'
 import { motion } from 'framer-motion'
 import {
-  ChevronLeft, ChevronRight, Receipt, ShoppingCart, Tag, Syringe, Droplets, TrendingUp, Beef,
+  ChevronLeft, ChevronRight, Receipt, Wallet, ShoppingCart, Tag, Syringe, Droplets, TrendingUp, Beef,
 } from 'lucide-react'
 import type { ReactNode } from 'react'
 
@@ -18,6 +18,7 @@ interface ReportItem {
 }
 
 const REPORTS: ReportItem[] = [
+  { to: '/reports/cash-flow', label: 'Fluxo de caixa', desc: 'Entradas e saídas realizadas por mês', icon: <Wallet size={18} />, ready: true },
   { to: '/reports/expenses', label: 'Despesas', desc: 'Gastos por período e categoria', icon: <Receipt size={18} />, ready: true },
   { to: '/reports/purchases', label: 'Compras de insumos', desc: 'Entradas de medicamento e alimento', icon: <ShoppingCart size={18} />, ready: true },
   { to: '/reports/sales', label: 'Vendas de gado', desc: 'Lotes vendidos e receita', icon: <Tag size={18} />, ready: true },

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { cancelSaleEffects, computeSaleTotals, confirmSaleEffects, validateSaleConfirmation } from '@/domain/sale'
+import { cancelSaleEffects, computeSaleTotals, confirmSaleEffects, draftSaleCode, isDraftCode, validateSaleConfirmation, validateSalePayment } from '@/domain/sale'
+import { nextDocumentCode } from '@/domain/documentCode'
 
 describe('totais da venda', () => {
   it('TU17: itens de 500 kg e 520 kg a R$ 300/@ dão 1.020 kg, 34,00 @ e R$ 10.200,00', () => {
@@ -84,5 +85,20 @@ describe('efeitos de confirmar e cancelar', () => {
     expect(effects.bovines.every((b) => b.status === 'ativo' && b.exitDate === undefined && !b.leaveHerd)).toBe(true)
     expect(effects.closeMemberships).toEqual([])
     expect(effects.saleLot).toEqual({ id: 'lote1', status: 'disponivel' })
+  })
+})
+
+describe('rascunho e pagamento', () => {
+  it('rascunho tem código provisório único, fora da sequência VND', () => {
+    expect(draftSaleCode('3f2a9c1e-0000-4000-8000-000000000000')).toBe('RASCUNHO-3F2A9C1E')
+    expect(isDraftCode('RASCUNHO-3F2A9C1E')).toBe(true)
+    expect(nextDocumentCode('VND', 2026, ['RASCUNHO-3F2A9C1E', 'VND-2026-0002'])).toBe('VND-2026-0003')
+  })
+
+  it('a prazo exige vencimento posterior à venda', () => {
+    expect(validateSalePayment({ term: 'avista', date: '2026-12-07' })).toEqual([])
+    expect(validateSalePayment({ term: 'aprazo', date: '2026-12-07' })[0]).toMatch(/Informe/)
+    expect(validateSalePayment({ term: 'aprazo', date: '2026-12-07', dueDate: '2026-12-07' })[0]).toMatch(/depois/)
+    expect(validateSalePayment({ term: 'aprazo', date: '2026-12-07', dueDate: '2027-01-06' })).toEqual([])
   })
 })

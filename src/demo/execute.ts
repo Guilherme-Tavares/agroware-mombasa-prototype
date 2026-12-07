@@ -35,7 +35,8 @@ function applyOp(op: DemoOp): void {
     case 'medication': return s.addMedication(op.medication)
     case 'feed': return s.addFeed(op.feed)
     case 'trough': return s.addFeedTrough(op.trough)
-    case 'bovine': return s.addBovine(op.bovine)
+    // Sem `finance`: o histórico de demonstração não gera lançamento de aquisição (fica para a 7b).
+    case 'bovine': { s.addBovine(op.bovine); return }
     case 'membership': return s.setBovineMembership(op.bovineId, op.herdId, { startDate: op.date, entryWeightKg: op.entryWeightKg })
     case 'medicationStock': return s.addMedicationStock(op.entry)
     case 'feedStock': return s.addFeedStock(op.entry)
