@@ -25,9 +25,9 @@ export function troughLevel(percentage: number): TroughLevel {
   return 'alert'
 }
 
-/** Dias inteiros até esgotar: restante ÷ taxa. Sem consumo, não esgota (Infinity). */
-export function autonomyDays(remainingKg: number, consumptionKgPerDay: number): number {
-  if (consumptionKgPerDay <= 0) return Infinity
+/** Dias inteiros até esgotar: restante ÷ taxa. Sem taxa de consumo, não há previsão (`null`). */
+export function autonomyDays(remainingKg: number, consumptionKgPerDay: number): number | null {
+  if (!(consumptionKgPerDay > 0)) return null
   return Math.max(0, Math.floor(remainingKg / consumptionKgPerDay))
 }
 
@@ -47,8 +47,8 @@ export interface TroughStatus {
   remainingKg: number
   percentage: number
   level: TroughLevel
-  /** Dias até esgotar, a partir de `at`; Infinity sem taxa de consumo. */
-  autonomyDays: number
+  /** Dias até esgotar, a partir de `at`; null sem taxa de consumo. */
+  autonomyDays: number | null
   /** Data prevista (AAAA-MM-DD) em que esgota ou esgotou; null sem taxa de consumo. */
   exhaustionDate: string | null
 }

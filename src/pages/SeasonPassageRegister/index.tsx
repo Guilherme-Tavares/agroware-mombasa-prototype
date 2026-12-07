@@ -30,7 +30,7 @@ function daysBetween(start: string, end: string): number {
   return ms > 0 ? Math.round(ms / 86_400_000) : 0
 }
 
-function gmdOf(f: Fields): number {
+function gmdOf(f: Fields): number | null {
   return passageGMD(Number(f.initialWeight), Number(f.finalWeight), Number(f.days))
 }
 
@@ -82,7 +82,7 @@ export default function SeasonPassageRegister() {
 
   function handleSave() {
     setSubmitAttempted(true)
-    if (errorCount > 0) return
+    if (errorCount > 0 || gmd === null) return
     setSaving(true)
     setTimeout(() => {
       const now = new Date().toISOString()
@@ -187,7 +187,7 @@ export default function SeasonPassageRegister() {
           />
         </div>
 
-        {gmd > 0 && (
+        {gmd !== null && gmd > 0 && (
           <div className="flex items-center gap-2 px-3 py-2.5 rounded-xl bg-primary-bg text-primary">
             <TrendingUp size={15} />
             <span className="text-caption">

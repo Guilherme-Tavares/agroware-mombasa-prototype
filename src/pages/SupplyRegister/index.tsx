@@ -88,7 +88,7 @@ export default function SupplyRegister() {
   const delta = trough ? planRefill(trough, newAmount, today).addedKg : 0
   const previewPct = trough ? fillPercentage(newAmount, trough.capacity) : 0
   const previewStatus = troughLevel(previewPct)
-  const remainingDays = rate > 0 ? autonomyDays(newAmount, rate) : null
+  const remainingDays = autonomyDays(newAmount, rate)
   const stock = fields.feedId ? feedStocks.find((s) => s.feedId === fields.feedId && s.propertyId === farm?.id) : undefined
 
   function handleSave() {

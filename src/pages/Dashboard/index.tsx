@@ -325,7 +325,7 @@ function useAlerts(): AlertItem[] {
         type: 'alert',
         icon: <Droplets size={16} />,
         title: `Cocho ${t.identifier} — estado crítico`,
-        detail: Number.isFinite(daysLeft)
+        detail: daysLeft !== null
           ? `${Math.round(pct)}% · ${feed?.name ?? '—'} · ~${daysLeft} dia${daysLeft !== 1 ? 's' : ''} restante${daysLeft !== 1 ? 's' : ''}`
           : `${Math.round(pct)}% · ${feed?.name ?? '—'}`,
         action: { label: 'Ver cocho', path: `/feed-troughs/${t.id}` },

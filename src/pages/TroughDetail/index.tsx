@@ -61,8 +61,7 @@ export default function TroughDetail() {
     .sort((a, b) => b.date.localeCompare(a.date))
   const division = divisions.find((d) => d.id === trough.divisionId)
   const feedName = trough.currentFeedId ? feeds.find((f) => f.id === trough.currentFeedId)?.name : undefined
-  const { percentage: pct, level: status, remainingKg, autonomyDays } = troughStatus(trough, new Date())
-  const days = Number.isFinite(autonomyDays) ? autonomyDays : null
+  const { percentage: pct, level: status, remainingKg, autonomyDays: days } = troughStatus(trough, new Date())
 
   function handleRemove() {
     updateFeedTrough(trough!.id, { active: false, updatedAt: new Date().toISOString() })

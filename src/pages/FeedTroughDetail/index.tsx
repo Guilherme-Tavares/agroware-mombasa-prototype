@@ -144,8 +144,8 @@ interface HPHeroProps {
   remainingKg:     number
   capacity:        number
   consumptionRate: number
-  /** Dias até esgotar (Infinity sem taxa de consumo). */
-  days:            number
+  /** Dias até esgotar (null sem taxa de consumo). */
+  days:            number | null
   /** Previsão de esgotamento (RF77), AAAA-MM-DD. */
   exhaustionDate:  string | null
   status:          'ok' | 'warning' | 'alert'
@@ -252,7 +252,7 @@ function HPHero({ pct, remainingKg, capacity, consumptionRate, days, exhaustionD
         <div className="flex items-center gap-1.5">
           <Clock size={13} className="text-gray-400 shrink-0" />
           <span className="text-body text-gray-700">
-            {isFinite(days) ? (
+            {days !== null ? (
               <>
                 <strong className={colors.text}>{days}</strong>{' '}
                 dia{days !== 1 ? 's' : ''} restante{days !== 1 ? 's' : ''}

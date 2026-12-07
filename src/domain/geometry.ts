@@ -335,20 +335,32 @@ export function isValidDivisionAnchor(
   return true
 }
 
-/**
- * Retorna true se inner está completamente dentro de outer.
- * Usa tolerância adaptativa baseada no tamanho de outer para lidar com vértices
- * exatamente sobre a fronteira (comportamento ambíguo do ray-casting): um vértice
- * é aceito se estiver dentro OU sobre uma aresta de outer.
- * Rejeita apenas arestas que se cruzam (não coincidentes).
- */
-export function polygonContains(inner: Point[], outer: Point[]): boolean {
-  if (inner.length < 3 || outer.length < 3) return false
-  // Tolerance ~0.5% of outer bbox diagonal — works for both viewBox (px) and geo (°)
+/** Tolerância padrão de `polygonContains`: 0,5% da diagonal do retângulo envolvente. */
+export function containmentTolerance(outer: Point[]): number {
   const xs = outer.map((p) => p.x), ys = outer.map((p) => p.y)
-  const tol = Math.hypot(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)) * 0.005
+  return Math.hypot(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)) * 0.005
+}
+
+/**
+ * Retorna true se inner está dentro de outer, admitindo que inner passe da
+ * borda de outer em até `tolerance` unidades (vale para viewBox em px e para
+ * graus). Sem tolerância informada, usa `containmentTolerance(outer)`.
+ *
+ * Duas condições bastam:
+ * 1. cada vértice de inner está dentro de outer ou a até `tolerance` da borda;
+ * 2. nenhum vértice de outer entra em inner além de `tolerance` da borda de
+ *    inner. Se todos os vértices de inner estão em outer e mesmo assim um
+ *    pedaço de inner fica de fora, esse pedaço é delimitado por um vértice de
+ *    outer que entrou em inner (é o caso de aresta que atravessa um recorte de
+ *    outer côncavo).
+ * O teste de cruzamento de arestas não serve aqui: um vértice poucos
+ * centímetros fora já cruza a borda, e a tolerância nunca valeria.
+ */
+export function polygonContains(inner: Point[], outer: Point[], tolerance?: number): boolean {
+  if (inner.length < 3 || outer.length < 3) return false
+  const tol = tolerance ?? containmentTolerance(outer)
   if (inner.some((pt) => !pointInPolygon(pt, outer) && !isNearPolygonEdge(pt, outer, tol))) return false
-  if (polygonEdgesIntersect(inner, outer)) return false
+  if (outer.some((pt) => pointInPolygon(pt, inner) && !isNearPolygonEdge(pt, inner, tol))) return false
   return true
 }
 

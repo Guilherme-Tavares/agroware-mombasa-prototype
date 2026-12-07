@@ -600,7 +600,7 @@ function TroughDetail({ id, onClose, onStartReposition }: { id: string; onClose:
             />
           </div>
           <p className="text-caption text-gray-400 mt-2">
-            {isFinite(days) ? `~${days} dia${days !== 1 ? 's' : ''} restante${days !== 1 ? 's' : ''}` : 'Consumo não definido'}
+            {days !== null ? `~${days} dia${days !== 1 ? 's' : ''} restante${days !== 1 ? 's' : ''}` : 'Consumo não definido'}
             {' · '}taxa {trough.consumptionRate} kg/dia
           </p>
           {exhaustionDate && (

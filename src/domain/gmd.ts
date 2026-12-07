@@ -6,10 +6,11 @@ const round3 = (value: number) => Math.round((value + Number.EPSILON) * 1000) / 
 /**
  * GMD de uma passagem por temporada, em kg/cab/dia com três casas:
  * (peso médio final − peso médio inicial) ÷ dias. Pode ser negativo: na seca
- * o lote pode perder peso.
+ * o lote pode perder peso. Sem dias decorridos (zero ou negativo), não há GMD:
+ * devolve `null`, nunca 0 nem Infinity.
  */
-export function passageGMD(initialWeightKg: number, finalWeightKg: number, days: number): number {
-  if (days <= 0) return 0
+export function passageGMD(initialWeightKg: number, finalWeightKg: number, days: number): number | null {
+  if (!(days > 0)) return null
   return round3((finalWeightKg - initialWeightKg) / days)
 }
 
