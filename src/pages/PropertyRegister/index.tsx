@@ -6,6 +6,8 @@ import { useToast } from '@/hooks/useToast'
 import FormScreen, { FormSection, MoreDetailsSection } from '@/components/form/FormScreen.tsx'
 import Input from '@/components/ui/Input.tsx'
 import Textarea from '@/components/ui/Textarea.tsx'
+import LocationPicker from '@/components/location/LocationPicker.tsx'
+import type { GeoPoint } from '@/types/domain'
 
 interface Fields {
   name: string
@@ -47,8 +49,11 @@ export default function PropertyRegister() {
     totalArea: existing?.totalArea != null ? String(existing.totalArea) : '',
   })
 
-  // Atributos da v2.6: CAR e observações. Localização de referência fica na Etapa 6.
+  // Atributos da v2.6: CAR e observações.
   const [extra, setExtra] = useState({ carCode: existing?.carCode ?? '', notes: existing?.notes ?? '' })
+  // Localização de referência (Etapa 6): ponto opcional e descrição livre do acesso.
+  const [refPoint, setRefPoint] = useState<GeoPoint | undefined>(existing?.referencePoint)
+  const [refText, setRefText] = useState(existing?.referenceLocation ?? '')
   const setX = (k: keyof typeof extra, v: string) => setExtra((x) => ({ ...x, [k]: v }))
 
   const errors = validate(fields)
@@ -71,6 +76,8 @@ export default function PropertyRegister() {
         totalArea: fields.totalArea ? Number(fields.totalArea) : 0,
         carCode: extra.carCode.trim() || undefined,
         notes: extra.notes.trim() || undefined,
+        referencePoint: refPoint,
+        referenceLocation: refText.trim() || undefined,
       }
       if (isEdit && id) {
         updateProperty(id, { ...common, updatedAt: now })
@@ -150,6 +157,20 @@ export default function PropertyRegister() {
           onBlur={() => touch('totalArea')}
           error={err('totalArea')}
           helperText="Opcional — pode ser calculada ao demarcar"
+        />
+      </FormSection>
+
+      <FormSection title="Localização">
+        <p className="text-caption text-gray-500 -mt-1">
+          Opcional. Um ponto de referência faz o mapa abrir no lugar da propriedade antes da demarcação.
+        </p>
+        <LocationPicker value={refPoint} onChange={(p) => setRefPoint(p)} />
+        <Input
+          label="Referência"
+          maxLength={255}
+          value={refText}
+          onChange={(e) => setRefText(e.target.value)}
+          helperText="Como chegar: endereço, linha, travessão, quilômetro da rodovia, ponto conhecido"
         />
       </FormSection>
 

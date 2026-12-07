@@ -19,6 +19,10 @@ import Modal from '@/components/ui/Modal.tsx'
 import Input from '@/components/ui/Input.tsx'
 import Select from '@/components/ui/Select.tsx'
 import type { GeoPoint, Division, DivisionType } from '@/types/domain'
+import { mapStartView, needsLocationPrompt, REFERENCE_ZOOM } from '@/domain/location'
+import MapFocus, { type MapFocusRequest } from '@/components/location/MapFocus.tsx'
+import MapSearchBar from '@/components/location/MapSearchBar.tsx'
+import LocationModal from '@/components/location/LocationModal.tsx'
 
 type DemarcationMode = 'ilustrada' | 'real'
 type Target = 'property' | 'division'
@@ -308,7 +312,23 @@ export default function GeoDemarcation({ onCancel, onFail, mode, onModeChange }:
   const perimeterM  = useMemo(() => geoPolygonPerimeterM(vertices), [vertices])
   const canConclude = vertices.length >= 3
 
-  const center: LatLng = farm?.geoCenter ? toLatLng(farm.geoCenter) : [-10.9295, -61.9912]
+  // Começo: polígono, senão a referência (zoom 16), senão o país (Etapa 6).
+  const start = mapStartView(farm)
+  const center: LatLng = toLatLng(start.center)
+  const [focus, setFocus] = useState<MapFocusRequest | null>(null)
+  const [searchPin, setSearchPin] = useState<GeoPoint | null>(null)
+  const [promptDismissed, setPromptDismissed] = useState(false)
+  const showLocationPrompt = !!farm && needsLocationPrompt(farm) && !promptDismissed
+
+  function focusOn(point: GeoPoint) {
+    setFocus((f) => ({ point, zoom: REFERENCE_ZOOM, seq: (f?.seq ?? 0) + 1 }))
+  }
+
+  function handleLocationConfirm(point: GeoPoint) {
+    updateFarm({ referencePoint: point })
+    focusOn(point)
+    toast.success('Localização da propriedade salva')
+  }
   const sat = TILE_SOURCES.satelite
 
   // Snap targets: when drawing a division, snap anchors to the farm boundary.
@@ -412,6 +432,13 @@ export default function GeoDemarcation({ onCancel, onFail, mode, onModeChange }:
 
   return (
     <>
+      <LocationModal
+        isOpen={showLocationPrompt}
+        onClose={() => setPromptDismissed(true)}
+        onConfirm={handleLocationConfirm}
+        farmName={farm?.name}
+      />
+
       {/* Canvas
           `isolate` creates a stacking context that contains Leaflet's internal
           z-indices (200-700), so the Modal portal at z-50 renders above the map. */}
@@ -421,7 +448,7 @@ export default function GeoDemarcation({ onCancel, onFail, mode, onModeChange }:
       >
         <MapContainer
           center={center}
-          zoom={15}
+          zoom={start.zoom}
           scrollWheelZoom
           zoomControl={false}
           className="w-full h-full geo-demarcation-map"
@@ -429,6 +456,13 @@ export default function GeoDemarcation({ onCancel, onFail, mode, onModeChange }:
         >
           <OfflineTiles sourceId="satelite" url={sat.url} attribution={sat.attribution} maxNativeZoom={sat.maxNativeZoom} />
           <TileFailWatcher onFail={onFail} />
+          <MapFocus focus={focus} />
+          {searchPin && (
+            <CircleMarker center={toLatLng(searchPin)} radius={6} pathOptions={{ color: '#FFFFFF', weight: 2, fillColor: '#F57C00', fillOpacity: 1, interactive: false }} />
+          )}
+          {!searchPin && start.kind === 'reference' && vertices.length === 0 && (
+            <CircleMarker center={toLatLng(start.center)} radius={6} pathOptions={{ color: '#FFFFFF', weight: 2, fillColor: '#2E7D32', fillOpacity: 1, interactive: false }} />
+          )}
           <LongPressPanController panModeRef={panModeRef} />
           <ClickCapture
             verticesRef={verticesRef}
@@ -465,6 +499,13 @@ export default function GeoDemarcation({ onCancel, onFail, mode, onModeChange }:
             <Polygon positions={positions} pathOptions={{ color: '#FFFFFF', weight: 2.5, fillColor: '#2E7D32', fillOpacity: 0.25 }} />
           )}
         </MapContainer>
+
+        {/* Busca de lugar ou coordenada para achar a área antes de marcar */}
+        {!showModal && vertices.length === 0 && (
+          <div className="absolute top-3 left-3 right-3 z-[600]">
+            <MapSearchBar className="max-w-md mx-auto" onPick={(p) => { setSearchPin(p); focusOn(p) }} />
+          </div>
+        )}
 
         {/* Area card */}
         {vertices.length >= 3 && (

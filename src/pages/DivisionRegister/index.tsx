@@ -12,6 +12,8 @@ import Textarea from '@/components/ui/Textarea.tsx'
 import type { SelectOption } from '@/components/ui/Select.tsx'
 import type { Division, DivisionType } from '@/types/domain'
 import { todayISO } from '@/utils/dates'
+import EmptyState from '@/components/ui/EmptyState.tsx'
+import { Map as MapIcon } from 'lucide-react'
 
 interface Fields {
   name: string
@@ -134,6 +136,18 @@ export default function DivisionRegister() {
     ...forages.map((f) => ({ value: f.id, label: f.name })),
   ]
   const hasForage = Boolean(fields.forageId)
+
+  // Subdividir exige uma propriedade cadastrada (Etapa 6).
+  if (!farm && !isEdit) {
+    return (
+      <EmptyState
+        icon={<MapIcon size={28} />}
+        title="Nenhuma propriedade cadastrada"
+        description="Cadastre a propriedade antes de criar divisões."
+        action={{ label: 'Criar propriedade', onClick: () => navigate('/properties/new') }}
+      />
+    )
+  }
 
   return (
     <FormScreen

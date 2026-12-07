@@ -6,6 +6,7 @@ import { ChevronLeft, MapPinned, Pencil, Crown, CheckCircle2, MapPin } from 'luc
 import { useFarmStore } from '@/store/useFarmStore'
 import { useToast } from '@/hooks/useToast'
 import { formatArea } from '@/utils/format'
+import { formatGeoPoint } from '@/domain/location'
 import Button from '@/components/ui/Button.tsx'
 import Badge from '@/components/ui/Badge.tsx'
 import EmptyState from '@/components/ui/EmptyState.tsx'
@@ -79,14 +80,18 @@ export default function PropertyDetail() {
             ? <Badge variant={georeferenced ? 'ok' : 'warning'} size="sm">{georeferenced ? 'Georreferenciada' : 'Ilustrada'}</Badge>
             : <Badge variant="neutral" size="sm">Não demarcada</Badge>
         } />
+        <DataRow label="Localização" value={
+          farm.referencePoint
+            ? <span className="font-data tabular-nums">{formatGeoPoint(farm.referencePoint)}</span>
+            : <span className="text-gray-400">Não informada</span>
+        } />
+        {farm.referenceLocation && <DataRow label="Referência" value={farm.referenceLocation} />}
         {farm.mapBaseCapturedAt && <DataRow label="Mapa offline" value="Capturado" />}
       </div>
 
       <div className="mt-4">
         <MoreDetails rows={[
           ['Código CAR', farm.carCode],
-          ['Localização de referência', farm.referenceLocation],
-          ['Ponto de referência', farm.referencePoint ? `${farm.referencePoint.lat.toFixed(6)}, ${farm.referencePoint.lng.toFixed(6)}` : undefined],
           ['Perímetro', farm.perimeter ? `${Math.round(farm.perimeter).toLocaleString('pt-BR')} m` : undefined],
           ['Observações', farm.notes],
         ]} />

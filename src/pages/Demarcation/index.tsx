@@ -2,7 +2,7 @@ import { useState, useRef, useMemo, useCallback } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { motion, AnimatePresence } from 'framer-motion'
 import {
-  ChevronLeft, Undo2, Check, Info, Ruler, MapPin, Palette, Satellite,
+  ChevronLeft, Undo2, Check, Info, Ruler, MapPin, Palette, Satellite, Map as MapIcon,
 } from 'lucide-react'
 
 import { useFarmStore } from '@/store/useFarmStore'
@@ -16,6 +16,7 @@ import Button from '@/components/ui/Button.tsx'
 import Modal from '@/components/ui/Modal.tsx'
 import Input from '@/components/ui/Input.tsx'
 import GeoDemarcation from '@/components/map/GeoDemarcation.tsx'
+import EmptyState from '@/components/ui/EmptyState.tsx'
 
 type DemarcationMode = 'ilustrada' | 'real'
 
@@ -644,10 +645,23 @@ export default function Demarcation() {
   const navigate = useNavigate()
   const toast    = useToast()
   const [mode, setMode] = useState<DemarcationMode>('real')
+  const hasFarm = useFarmStore((s) => s.farm !== null)
 
   function handleSatelliteFail() {
     setMode('ilustrada')
     toast.error('Imagem de satélite indisponível — usando modo ilustrado.')
+  }
+
+  // Demarcar e subdividir exigem uma propriedade cadastrada (Etapa 6).
+  if (!hasFarm) {
+    return (
+      <EmptyState
+        icon={<MapIcon size={28} />}
+        title="Nenhuma propriedade cadastrada"
+        description="Cadastre a propriedade antes de demarcar o contorno ou as divisões."
+        action={{ label: 'Criar propriedade', onClick: () => navigate('/properties/new') }}
+      />
+    )
   }
 
   return (

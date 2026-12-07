@@ -7,6 +7,7 @@ import { useFarmStore } from '@/store/useFarmStore'
 import { troughLevel, troughStatus } from '@/domain/feedTrough'
 import { TILE_SOURCES } from '@/lib/tiles'
 import OfflineTiles from './OfflineTiles.tsx'
+import { mapStartView } from '@/domain/location'
 import type { GeoPoint } from '@/types/domain'
 
 // Prévia em satélite (Início). Não-interativa — só enquadra a propriedade. O pai
@@ -64,7 +65,7 @@ export default function SatellitePreview({ onFail }: SatellitePreviewProps) {
   const feedTroughs = useFarmStore((s) => s.feedTroughs)
 
   const farmGeo = farm?.geoPolygon ?? []
-  const center: LatLng = farm?.geoCenter ? toLatLng(farm.geoCenter) : [-10.9295, -61.9912]
+  const center: LatLng = toLatLng(mapStartView(farm).center)
   const tiles = TILE_SOURCES.satelite
 
   return (

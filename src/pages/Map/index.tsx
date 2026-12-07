@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { motion, AnimatePresence } from 'framer-motion'
 import {
   MapPin, Beef, TrendingUp, AlertTriangle, Map as MapIcon, Download,
-  Plus, Check, X as XIcon,
+  Plus, Check, X as XIcon, LocateFixed,
 } from 'lucide-react'
 
 import { useFarmStore } from '@/store/useFarmStore'
@@ -41,6 +41,10 @@ function geoToPoint(g: GeoPoint): Point { return { x: g.lng, y: g.lat } }
 import { lazy, Suspense } from 'react'
 import { todayISO } from '@/utils/dates'
 import { isOpenInterval } from '@/domain/intervals'
+import { formatGeoPoint, hasGeoPolygon, needsLocationPrompt, REFERENCE_ZOOM } from '@/domain/location'
+import type { MapFocusRequest } from '@/components/location/MapFocus.tsx'
+import MapSearchBar from '@/components/location/MapSearchBar.tsx'
+import LocationModal from '@/components/location/LocationModal.tsx'
 const MapAddPanel = lazy(() => import('@/components/map/MapAddPanel.tsx'))
 
 // ─── KPI pill ─────────────────────────────────────────────────────────────────
@@ -148,6 +152,39 @@ export default function MapPage() {
 
   // Add panel visibility
   const [showAddPanel, setShowAddPanel] = useState(false)
+
+  // ── Localização e busca (Etapa 6) ─────────────────────────────────────────
+  const [focus, setFocus] = useState<MapFocusRequest | null>(null)
+  const [searchPin, setSearchPin] = useState<{ point: GeoPoint; label: string } | null>(null)
+  // Propriedade cujo pedido de localização o usuário dispensou nesta visita.
+  const [promptDismissedFor, setPromptDismissedFor] = useState<string | null>(null)
+  const showLocationPrompt = !!farm && needsLocationPrompt(farm) && promptDismissedFor !== farm.id
+
+  function focusOn(point: GeoPoint) {
+    setFocus((f) => ({ point, zoom: REFERENCE_ZOOM, seq: (f?.seq ?? 0) + 1 }))
+  }
+
+  function handleLocationConfirm(point: GeoPoint) {
+    updateFarm({ referencePoint: point })
+    setBaseLayer('satelite')
+    focusOn(point)
+    toast.success('Localização da propriedade salva')
+  }
+
+  function handleSearchPick(point: GeoPoint, label: string) {
+    setBaseLayer('satelite')
+    setSelected(null)
+    setShowAddPanel(false)
+    setSearchPin({ point, label })
+    focusOn(point)
+  }
+
+  function handleSetSearchAsLocation() {
+    if (!searchPin) return
+    updateFarm({ referencePoint: searchPin.point })
+    setSearchPin(null)
+    toast.success('Localização da propriedade atualizada')
+  }
 
   // ── KPIs ─────────────────────────────────────────────────────────────────
   const totalHead = bovines.length
@@ -508,16 +545,19 @@ export default function MapPage() {
     return (
       <EmptyState
         icon={<MapIcon size={28} />}
-        title="Nenhuma propriedade encontrada"
-        description="Cadastre uma propriedade para visualizar o mapa."
-        action={{ label: 'Demarcar Propriedade', onClick: () => navigate('/demarcation') }}
+        title="Nenhuma propriedade cadastrada"
+        description="Cadastre a propriedade para usar o mapa, a demarcação e as divisões."
+        action={{ label: 'Criar propriedade', onClick: () => navigate('/properties/new') }}
       />
     )
   }
 
   const farmHasPolygon = isIllustrated
     ? farm.polygon.length >= 3
-    : (farm.geoPolygon?.length ?? 0) >= 3
+    : hasGeoPolygon(farm)
+  // O satélite abre mesmo sem demarcação: na referência ou no país (Etapa 6).
+  const showMap = farmHasPolygon || !isIllustrated
+  const showSearch = !isIllustrated && !inEditMode && !showDesktopPanel
 
   return (
     <div className="flex flex-col gap-4 h-[calc(100svh-156px)] lg:h-[calc(100svh-108px)] min-h-0">
@@ -552,8 +592,8 @@ export default function MapPage() {
       {/* ── Map container ──────────────────────────────────────────────────── */}
       <div className="relative w-full overflow-hidden rounded-2xl border border-gray-200 shadow-card bg-white flex-1 min-h-0">
 
-        {!farmHasPolygon ? (
-          /* ── Undemarked state inside map area ── */
+        {!showMap ? (
+          /* ── Undemarked state inside map area (ilustrado) ── */
           <div className="absolute inset-0 flex items-center justify-center bg-gray-50">
             <div className="flex flex-col items-center gap-4 text-center px-8 py-10 rounded-2xl bg-white border border-gray-200 shadow-card max-w-xs">
               <div className="w-12 h-12 rounded-xl bg-primary-bg flex items-center justify-center">
@@ -566,6 +606,9 @@ export default function MapPage() {
               <Button variant="primary" onClick={() => navigate('/demarcation')}>
                 Demarcar Propriedade
               </Button>
+            </div>
+            <div className="absolute bottom-6 right-3 z-10">
+              <MapStyleToggle base={baseLayer} onChange={setBaseLayer} />
             </div>
           </div>
         ) : (
@@ -600,7 +643,49 @@ export default function MapPage() {
                 onGeoVertexAdd={handleGeoVertexAdd}
                 onGeoVertexDelete={handleGeoVertexDelete}
                 onGeoPolygonClose={handleGeoPolygonClose}
+                focus={focus}
+                searchPin={searchPin?.point ?? null}
               />
+            )}
+
+            {/* Busca de lugar ou coordenada (topo, satélite) */}
+            {showSearch && (
+              <div className="absolute top-3 left-14 right-14 sm:left-[136px] sm:right-[168px] z-20">
+                <div className="max-w-md mx-auto flex flex-col gap-2">
+                  <MapSearchBar onPick={handleSearchPick} />
+                  {searchPin && (
+                    <div className="bg-white rounded-xl shadow-floating border border-gray-200 p-3 flex flex-col gap-2" data-testid="search-pin-card">
+                      <div className="flex items-start gap-2">
+                        <MapPin size={15} className="text-[#F57C00] mt-0.5 shrink-0" />
+                        <div className="min-w-0 flex-1">
+                          <p className="text-caption font-medium text-gray-900 truncate">{searchPin.label}</p>
+                          <p className="text-[11px] text-gray-400 font-data tabular-nums">{formatGeoPoint(searchPin.point)}</p>
+                        </div>
+                        <button onClick={() => setSearchPin(null)} aria-label="Fechar resultado" className="w-7 h-7 -mt-1 -mr-1 flex items-center justify-center rounded-lg text-gray-400 hover:bg-gray-100 shrink-0">
+                          <XIcon size={14} />
+                        </button>
+                      </div>
+                      <Button size="sm" variant="secondary" icon={<LocateFixed size={14} />} onClick={handleSetSearchAsLocation}>
+                        Definir como localização da propriedade
+                      </Button>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* Sem demarcação: aviso discreto, o mapa continua usável */}
+            {!farmHasPolygon && !inEditMode && (
+              <div className="absolute bottom-20 left-3 right-3 sm:right-auto sm:max-w-sm z-10 flex items-center gap-3 bg-white rounded-xl shadow-floating border border-gray-200 px-3 py-2.5" data-testid="undemarcated-card">
+                <MapIcon size={18} className="text-primary shrink-0" />
+                <div className="min-w-0 flex-1">
+                  <p className="text-caption font-medium text-gray-900">Propriedade não demarcada</p>
+                  <p className="text-[11px] text-gray-400">
+                    {farm.referencePoint ? 'O mapa abre na localização de referência.' : 'Informe a localização ou demarque o contorno.'}
+                  </p>
+                </div>
+                <Button size="sm" onClick={() => navigate('/demarcation')}>Demarcar</Button>
+              </div>
             )}
 
             {/* Offline map shortcut — satellite only, top-right */}
@@ -617,7 +702,7 @@ export default function MapPage() {
             )}
 
             {/* Layer toggles (bottom-left) */}
-            {!inEditMode && (
+            {!inEditMode && farmHasPolygon && (
               <div className="absolute bottom-6 left-3 z-10">
                 <LayerTogglePanel layers={layers} onToggle={toggleMapLayer} />
               </div>
@@ -631,7 +716,7 @@ export default function MapPage() {
             )}
 
             {/* Add button (top-left, both layers, view mode) */}
-            {!inEditMode && (
+            {!inEditMode && farmHasPolygon && (
               <div className="absolute top-3 left-3 z-10">
                 <button
                   onClick={() => { setShowAddPanel((v) => !v); setSelected(null) }}
@@ -649,7 +734,7 @@ export default function MapPage() {
             )}
 
             {/* Hint (view mode, no selection) */}
-            {!selected && !inEditMode && !showAddPanel && (
+            {!selected && !inEditMode && !showAddPanel && farmHasPolygon && !searchPin && (
               <div className="absolute top-14 left-3 z-10 hidden lg:block pointer-events-none">
                 <p className="text-caption text-gray-500 bg-white/90 backdrop-blur-sm px-3 py-1.5 rounded-lg border border-gray-100">
                   {isIllustrated
@@ -738,6 +823,13 @@ export default function MapPage() {
           </>
         )}
       </div>
+
+      <LocationModal
+        isOpen={showLocationPrompt}
+        onClose={() => setPromptDismissedFor(farm.id)}
+        onConfirm={handleLocationConfirm}
+        farmName={farm.name}
+      />
 
       {/* ── Mobile bottom sheet ──────────────────────────────────────────── */}
       {farmHasPolygon && (

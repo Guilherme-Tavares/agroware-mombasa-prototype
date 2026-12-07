@@ -14,6 +14,8 @@ import OfflineTiles from './OfflineTiles.tsx'
 import type { GeoPoint, Point, Division } from '@/types/domain'
 import type { MapLayers, SelectedElement, MapMode } from './StylizedFarmMap.tsx'
 import { isOpenInterval } from '@/domain/intervals'
+import { mapStartView } from '@/domain/location'
+import MapFocus, { type MapFocusRequest } from '@/components/location/MapFocus.tsx'
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -34,6 +36,10 @@ export interface RealFarmMapProps {
   onGeoVertexAdd?:    (point: GeoPoint) => void
   onGeoVertexDelete?: (index: number)   => void
   onGeoPolygonClose?: ()                => void
+  /** Leva o mapa a um ponto (busca, localização recém-definida). */
+  focus?: MapFocusRequest | null
+  /** Marcador temporário do resultado da busca. */
+  searchPin?: GeoPoint | null
 }
 
 // ─── Coordinate helpers ───────────────────────────────────────────────────────
@@ -777,6 +783,7 @@ export default function RealFarmMap({
   selected, onSelect, layers, className, mapMode,
   onDraftGeoPolygonChange, onGeoElementReposition,
   pendingGeoVertices, onGeoVertexAdd, onGeoVertexDelete, onGeoPolygonClose,
+  focus = null, searchPin = null,
 }: RealFarmMapProps) {
   const farm        = useFarmStore((s) => s.farm)
   const divisions   = useFarmStore((s) => s.divisions)
@@ -793,8 +800,11 @@ export default function RealFarmMap({
   }, [allocations])
 
   const tiles  = TILE_SOURCES['satelite']
-  const center: LatLng = farm?.geoCenter ? toLatLng(farm.geoCenter) : [-10.9295, -61.9912]
+  // Começo: polígono, senão a referência (zoom 16), senão o país (Etapa 6).
+  const start = mapStartView(farm)
+  const center: LatLng = toLatLng(start.center)
   const farmGeo = useMemo(() => farm?.geoPolygon ?? [], [farm])
+  const reference = farmGeo.length < 3 ? farm?.referencePoint : undefined
 
   // View-mode pan: true while a long-press pan is happening, so selection clicks
   // (farm, division, herd, trough) are suppressed when the gesture was a pan.
@@ -804,12 +814,28 @@ export default function RealFarmMap({
     <div className={`${className ?? ''} isolate`}>
       <MapContainer
         center={center}
-        zoom={15}
+        zoom={start.zoom}
         scrollWheelZoom
         zoomControl={false}
         className="w-full h-full"
         style={{ background: '#0b1f12' }}
       >
+        <MapFocus focus={focus} />
+
+        {/* Localização de referência, enquanto não há demarcação */}
+        {reference && (
+          <CircleMarker center={toLatLng(reference)} radius={9} pathOptions={{ color: '#FFFFFF', weight: 3, fillColor: '#2E7D32', fillOpacity: 1 }}>
+            <Tooltip direction="top" offset={[0, -8]}>Localização da propriedade</Tooltip>
+          </CircleMarker>
+        )}
+
+        {/* Resultado da busca (temporário) */}
+        {searchPin && (
+          <>
+            <CircleMarker center={toLatLng(searchPin)} radius={16} pathOptions={{ color: '#FFFFFF', weight: 2, fillColor: '#F57C00', fillOpacity: 0.25, interactive: false }} />
+            <CircleMarker center={toLatLng(searchPin)} radius={6} pathOptions={{ color: '#FFFFFF', weight: 2, fillColor: '#F57C00', fillOpacity: 1, interactive: false }} />
+          </>
+        )}
         <OfflineTiles
           sourceId="satelite"
           url={tiles.url}
